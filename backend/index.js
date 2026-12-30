@@ -79,7 +79,10 @@ function pickDisplayName(obj) {
 }
 
 async function resolveCallParticipants(ctx, filePath, explicitThreadId = '') {
-  const out = { accountId: parseAccountIdFromPath(filePath), callId: parseCallPeerId(path.basename(filePath || '')), threadId: String(explicitThreadId || '').trim(), rightLabel: '', leftLabel: '' };
+  const baseName = path.basename(filePath || '');
+  const startedMatch = /^call_[a-zA-Z0-9-]+_(\d{10,})/.exec(baseName);
+  const startedAt = startedMatch ? Number(startedMatch[1]) : 0;
+  const out = { accountId: parseAccountIdFromPath(filePath), callId: parseCallPeerId(baseName), threadId: String(explicitThreadId || '').trim(), rightLabel: '', leftLabel: '' };
   if (!ctx || !ctx.zagi || typeof ctx.zagi.call !== 'function' || !out.accountId) return out;
   try {
     const acc = await ctx.zagi.call('getAccount', { accountId: out.accountId });
@@ -93,7 +96,38 @@ async function resolveCallParticipants(ctx, filePath, explicitThreadId = '') {
       if (hit) out.threadId = String(hit.thread_id || hit.threadId);
     } catch { /* ignore */ }
   }
-  if (out.threadId) {
+  if (!out.threadId && out.callId) {
+    try {
+      const convRes = await ctx.zagi.call('listConversations', { accountId: out.accountId, type: 'user', limit: 40 });
+      const convs = Array.isArray(convRes) ? convRes : ((convRes && (convRes.conversations || convRes.items || convRes.results)) || []);
+      const candidates = convs.filter(c => {
+        if (!c) return false;
+        const ts = Number(c.last_message_time || c.lastMessageTime || 0);
+        return !startedAt || !ts || ts >= startedAt - 120_000;
+      }).slice(0, 25);
+      for (const conv of candidates) {
+        const cid = String(conv.thread_id || conv.threadId || conv.contact_id || conv.id || '').trim();
+        if (!cid) continue;
+        const msgQuery = { accountId: out.accountId, threadId: cid, limit: 25 };
+        if (startedAt) {
+          msgQuery.from = startedAt - 120_000;
+          msgQuery.to = startedAt + 3 * 3600_000;
+        }
+        const msgRes = await ctx.zagi.call('listMessages', msgQuery).catch(() => null);
+        const msgs = Array.isArray(msgRes) ? msgRes : ((msgRes && (msgRes.messages || msgRes.items || msgRes.results)) || []);
+        const matched = msgs.find(m => {
+          const blob = JSON.stringify(m || {});
+          return blob.includes(out.callId) || blob.includes(baseName);
+        });
+        if (matched) {
+          out.threadId = cid;
+          out.rightLabel = pickDisplayName(conv);
+          break;
+        }
+      }
+    } catch { /* ignore */ }
+  }
+  if (out.threadId && !out.rightLabel) {
     try {
       const conv = await ctx.zagi.call('getConversation', { accountId: out.accountId, threadId: out.threadId });
       out.rightLabel = pickDisplayName(conv && (conv.conversation || conv.contact || conv));
