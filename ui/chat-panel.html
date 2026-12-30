@@ -7,7 +7,16 @@
   <script src="/__zagi/sdk.js"></script>
   <script src="shared.js" defer></script>
   <style>
-    :root { --bg: var(--dp-bg, #f8fafc); --card: var(--dp-card, #fff); --fg: var(--dp-fg, #0f172a); --muted: var(--dp-muted, #64748b); --border: var(--dp-border, #e2e8f0); --accent: #2563eb; }
+    :root {
+      --bg: var(--dp-bg, #f8fafc);
+      --card: var(--dp-surface, #ffffff);
+      --surface-2: var(--dp-surface-2, #f1f5f9);
+      --fg: var(--dp-text, #0f172a);
+      --muted: var(--dp-text-muted, #64748b);
+      --border: var(--dp-border, #e2e8f0);
+      --accent: var(--dp-accent, #2563eb);
+      --accent-soft: var(--dp-accent-soft, rgba(37,99,235,0.08));
+    }
     * { box-sizing: border-box; }
     html { font-size: var(--dp-font-size, 13.5px); }
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--fg); padding: 10px; display: flex; flex-direction: column; gap: 8px; }

@@ -10,7 +10,6 @@ const state = {
   selectedPath: '',
   currentEntry: null,
   summaryText: '',
-  dueTouchedFor: '',
   filterStatus: 'all',
   searchQuery: '',
   multiTasks: [],
@@ -38,15 +37,13 @@ function updateBulkDeleteUi(visibleList) {
   delBtn.disabled = count === 0;
   delBtn.textContent = count > 0 ? `🗑️ Xoá đã chọn (${count})` : '🗑️ Xoá đã chọn';
   const selectAll = $('selectAllCheck');
-  const allVisibleChecked = visibleList.length > 0 && visibleList.every(it => state.checkedPaths.has(it.path));
-  selectAll.checked = allVisibleChecked;
+  selectAll.checked = visibleList.length > 0 && visibleList.every(it => state.checkedPaths.has(it.path));
 }
 
 async function deleteFiles(paths) {
   const list = (paths || []).filter(Boolean);
   if (!list.length) return;
-  const ok = window.confirm(`Xoá ${list.length} file ghi âm cùng toàn bộ bản chép lời & tóm tắt liên quan?`);
-  if (!ok) return;
+  if (!window.confirm(`Xoá ${list.length} file ghi âm cùng toàn bộ bản chép lời & tóm tắt liên quan?`)) return;
   try {
     const r = await window.zagi.backend.call('deleteRecordings', { filePaths: list });
     for (const p of list) {
@@ -58,7 +55,7 @@ async function deleteFiles(paths) {
         state.loadedAudioPath = '';
         $('audioPlayer').style.display = 'none';
         $('audioPlayer').removeAttribute('src');
-        $('selectedTitle').textContent = 'Chọn một file ghi âm bên trái hoặc dán đường dẫn';
+        $('selectedTitle').textContent = 'Chọn một file ghi âm bên trái';
         renderEntry(null);
       }
     }
@@ -145,23 +142,6 @@ function seekAudio(sec) {
   } catch { /* ignore */ }
 }
 
-async function autoFillDueDate(entry, summaryOverride) {
-  if (!entry || !entry.transcript) return;
-  if (state.dueTouchedFor === entry.filePath) return;
-  const sum = summaryOverride !== undefined
-    ? summaryOverride
-    : (state.summaryText && !state.summaryText.startsWith('Bạn là trợ lý') ? state.summaryText : '');
-  try {
-    const res = await window.zagi.backend.call('suggestDueDate', {
-      filePath: entry.filePath,
-      summary: sum,
-      transcript: entry.transcript,
-    });
-    if (state.selectedPath !== entry.filePath || state.dueTouchedFor === entry.filePath) return;
-    $('taskDueInput').value = res && res.datetimeLocal ? res.datetimeLocal : '';
-  } catch { /* ignore */ }
-}
-
 function renderSummary(text) {
   const sb = $('summaryBox');
   if (!text) {
@@ -192,33 +172,34 @@ function renderTranscript(entry) {
       if (seg.speakerLabel) {
         const sp = document.createElement('strong');
         sp.textContent = `${seg.speakerLabel}: `;
-        sp.style.color = seg.speaker === 'left' ? '#2563eb' : '#16a34a';
+        sp.style.color = seg.speaker === 'left' ? 'var(--accent)' : 'var(--ok)';
         tx.appendChild(sp);
       }
       const body = document.createElement('span');
-      if (useHl) {
-        body.innerHTML = highlightTranscriptHtml(seg.text);
-      } else {
-        body.textContent = seg.text;
-      }
+      if (useHl) body.innerHTML = highlightTranscriptHtml(seg.text);
+      else body.textContent = seg.text;
       tx.appendChild(body);
       row.append(ts, tx);
       tb.appendChild(row);
     }
   } else {
-    if (useHl) {
-      tb.innerHTML = highlightTranscriptHtml(entry.transcript);
-    } else {
-      tb.textContent = entry.transcript;
-    }
+    if (useHl) tb.innerHTML = highlightTranscriptHtml(entry.transcript);
+    else tb.textContent = entry.transcript;
   }
+}
+
+function updateCreateMultiButton() {
+  const count = state.multiTasks.filter(x => x.checked !== false && String(x.title || '').trim()).length;
+  const btn = $('createMultiBtn');
+  btn.disabled = count === 0;
+  btn.textContent = count > 0 ? `✅ Tạo các task đã chọn (${count})` : '✅ Tạo các task đã chọn';
 }
 
 function renderMultiTasks() {
   const box = $('multiTaskList');
   if (!state.multiTasks.length) {
-    box.innerHTML = '<div class="muted">Bấm "Quét đầu việc" sau khi có tóm tắt AI hoặc transcript.</div>';
-    $('createMultiBtn').disabled = true;
+    box.innerHTML = '<div class="muted">Chưa có đầu việc nào. Bấm "🔄 Quét lại đầu việc" hoặc "+ Thêm việc".</div>';
+    updateCreateMultiButton();
     return;
   }
   box.innerHTML = '';
@@ -229,24 +210,58 @@ function renderMultiTasks() {
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.checked = t.checked !== false;
-    cb.onchange = () => {
-      t.checked = cb.checked;
-      $('createMultiBtn').disabled = !state.multiTasks.some(x => x.checked !== false);
-    };
+    cb.onchange = () => { t.checked = cb.checked; updateCreateMultiButton(); };
+
     const inp = document.createElement('input');
     inp.type = 'text';
-    inp.value = t.title;
-    inp.onchange = () => { t.title = inp.value; };
-    row.append(cb, inp);
-    if (t.dueDateVi) {
-      const due = document.createElement('span');
-      due.className = 'task-due-tag';
-      due.textContent = `⏰ ${t.dueDateVi}`;
-      row.appendChild(due);
-    }
+    inp.value = t.title || '';
+    inp.placeholder = 'Nhập tiêu đề công việc…';
+    inp.oninput = () => { t.title = inp.value; updateCreateMultiButton(); };
+
+    const pri = document.createElement('select');
+    pri.innerHTML = '<option value="normal">Bình thường</option><option value="high">Cao</option><option value="urgent">Khẩn cấp</option><option value="low">Thấp</option>';
+    pri.value = t.priority || $('taskPrioritySelect').value || 'normal';
+    pri.onchange = () => { t.priority = pri.value; };
+
+    const due = document.createElement('input');
+    due.type = 'datetime-local';
+    due.value = t.dueDateLocal || '';
+    due.onchange = () => { t.dueDateLocal = due.value; t.dueDateMs = null; };
+
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'item-del';
+    rm.title = 'Bỏ dòng này';
+    rm.textContent = '✕';
+    rm.onclick = () => { state.multiTasks.splice(i, 1); renderMultiTasks(); };
+
+    row.append(cb, inp, pri, due, rm);
     box.appendChild(row);
   }
-  $('createMultiBtn').disabled = !state.multiTasks.some(x => x.checked !== false);
+  updateCreateMultiButton();
+}
+
+async function scanMultiTasks(silent = false) {
+  if (!state.currentEntry || !state.currentEntry.transcript) return;
+  try {
+    const r = await window.zagi.backend.call('extractMultiTasks', {
+      filePath: state.selectedPath,
+      fileName: state.currentEntry.displayName || state.currentEntry.fileName,
+      summary: state.summaryText && state.summaryText.startsWith('Bạn là trợ lý') ? '' : state.summaryText,
+      transcript: state.currentEntry.transcript,
+    });
+    state.multiTasks = (r.items || []).map(x => ({
+      ...x,
+      priority: x.priority || $('taskPrioritySelect').value || 'normal',
+      checked: true,
+    }));
+    renderMultiTasks();
+    if (!silent) {
+      $('actionMsg').textContent = `✅ Đã quét được ${state.multiTasks.length} đầu việc. Anh chỉnh nhanh rồi bấm "Tạo các task đã chọn".`;
+    }
+  } catch (err) {
+    if (!silent) $('actionMsg').textContent = `❌ ${err.message || err}`;
+  }
 }
 
 function renderEntry(entry) {
@@ -255,25 +270,22 @@ function renderEntry(entry) {
   const hasTr = Boolean(entry && entry.transcript);
   $('refineBtn').disabled = !hasTr;
   $('summarizeBtn').disabled = !hasTr;
-  $('taskDueInput').disabled = !hasTr;
-  $('createTaskBtn').disabled = !hasTr;
-  $('toggleTaskPanelBtn').disabled = !hasTr;
+  $('openTaskPanelBtn').disabled = !hasTr;
   $('copyTranscriptBtn').disabled = !hasTr;
   $('copySummaryBtn').disabled = !state.summaryText;
   $('renameSpeakersBtn').disabled = !(entry && entry.stereo);
   if (entry && entry.leftLabel && entry.leftLabel !== 'Tôi (Mic)') $('leftLabelInput').value = entry.leftLabel;
   if (entry && entry.rightLabel && entry.rightLabel !== 'Khách hàng') $('rightLabelInput').value = entry.rightLabel;
   if (!hasTr) {
-    $('taskDueInput').value = '';
+    $('taskPanel').classList.remove('open');
     $('transcriptBox').className = 'text-box muted';
     $('transcriptBox').textContent = 'Chưa chép lời file này. Bấm "1. Chép lời (0 token)".';
     $('tokenInfo').textContent = '';
     $('perfBadge').textContent = '';
     $('summaryBox').className = 'text-box md-box muted';
-    $('summaryBox').textContent = 'Chưa có tóm tắt AI.';
+    $('summaryBox').textContent = 'Chưa có tóm tắt cuộc gọi.';
     return;
   }
-  autoFillDueDate(entry);
   $('tokenInfo').textContent = `${entry.refinedAt ? '✨ Đã chuẩn hoá · ' : ''}~${entry.transcriptTokens || 0} token text`;
   $('perfBadge').textContent = entry.realtimeFactor ? `${entry.durationSec}s audio → ${entry.elapsedSec}s (${entry.realtimeFactor}× realtime)` : '';
   renderTranscript(entry);
@@ -283,10 +295,8 @@ function renderEntry(entry) {
 
 function selectFile(filePath, displayName, savedRightLabel, savedLeftLabel) {
   if (state.selectedPath !== filePath) {
-    state.dueTouchedFor = '';
     state.multiTasks = [];
-    $('taskDueInput').value = '';
-    $('taskTitleInput').value = '';
+    $('taskPanel').classList.remove('open');
     renderMultiTasks();
     if (savedRightLabel) $('rightLabelInput').value = savedRightLabel;
     if (savedLeftLabel) $('leftLabelInput').value = savedLeftLabel;
@@ -340,7 +350,7 @@ async function refreshAll() {
     const b = $('statusBadge');
     if (st.binExists && st.ffmpegReady && st.models && st.models.ready) {
       b.className = 'badge ok';
-      b.textContent = '✅ Sẵn sàng (tinyasr + Tiếng Việt)';
+      b.textContent = '✅ Sẵn sàng (Tiếng Việt)';
       $('downloadBtn').style.display = 'none';
     } else if (!st.binExists) {
       b.className = 'badge warn';
@@ -401,12 +411,6 @@ window.zagi.ready(() => {
   $('highlightToggle').onchange = () => {
     if (state.currentEntry && state.currentEntry.transcript) renderTranscript(state.currentEntry);
   };
-  $('toggleTaskPanelBtn').onclick = () => {
-    $('taskPanel').classList.toggle('open');
-  };
-  $('taskDueInput').onchange = () => {
-    if (state.selectedPath) state.dueTouchedFor = state.selectedPath;
-  };
   $('selectAllCheck').onchange = (e) => {
     const list = filteredItems();
     if (e.target.checked) list.forEach(it => state.checkedPaths.add(it.path));
@@ -414,6 +418,25 @@ window.zagi.ready(() => {
     renderList();
   };
   $('deleteSelectedBtn').onclick = () => void deleteFiles(Array.from(state.checkedPaths));
+  $('openTaskPanelBtn').onclick = async () => {
+    const panel = $('taskPanel');
+    const opening = !panel.classList.contains('open');
+    panel.classList.toggle('open', opening);
+    if (opening && !state.multiTasks.length) {
+      await scanMultiTasks(true);
+    }
+  };
+  $('extractTasksBtn').onclick = () => void scanMultiTasks(false);
+  $('addTaskRowBtn').onclick = () => {
+    state.multiTasks.push({
+      title: '',
+      priority: $('taskPrioritySelect').value || 'normal',
+      dueDateLocal: '',
+      dueDateMs: null,
+      checked: true,
+    });
+    renderMultiTasks();
+  };
   $('batchBtn').onclick = async () => {
     $('batchBtn').disabled = true;
     $('actionMsg').textContent = '⏳ Đang chép lời hàng loạt (tối đa 10 file chưa xử lý)…';
@@ -422,11 +445,9 @@ window.zagi.ready(() => {
         includeVoices: $('includeVoices').checked,
         limit: 10,
       });
-      if (!r.total) {
-        $('actionMsg').textContent = '✅ Tất cả file ghi âm đều đã được chép lời!';
-      } else {
-        $('actionMsg').textContent = `✅ Chép xong ${r.done.length}/${r.total} file${r.failed.length ? ` (lỗi ${r.failed.length})` : ''}.`;
-      }
+      $('actionMsg').textContent = !r.total
+        ? '✅ Tất cả file ghi âm đều đã được chép lời!'
+        : `✅ Chép xong ${r.done.length}/${r.total} file${r.failed.length ? ` (lỗi ${r.failed.length})` : ''}.`;
       await refreshAll();
     } catch (err) {
       $('actionMsg').textContent = `❌ ${err.message || err}`;
@@ -447,16 +468,10 @@ window.zagi.ready(() => {
       $('downloadBtn').disabled = false;
     }
   };
-  $('runPathBtn').onclick = () => {
-    const p = $('customPath').value.trim();
-    if (!p) return;
-    selectFile(p, p.split('/').pop());
-    $('transcribeBtn').click();
-  };
   $('transcribeBtn').onclick = async () => {
     if (!state.selectedPath) return;
     $('transcribeBtn').disabled = true;
-    $('actionMsg').textContent = '⏳ Đang chuyển audio → text cục bộ bằng tinyasr…';
+    $('actionMsg').textContent = '⏳ Đang chuyển audio → text cục bộ…';
     try {
       const res = await window.zagi.backend.call('transcribe', {
         filePath: state.selectedPath,
@@ -525,7 +540,8 @@ window.zagi.ready(() => {
         $('copySummaryBtn').disabled = !res.summary;
         renderSummary(res.summary);
         $('actionMsg').textContent = `✅ Đã tóm tắt bằng ${res.model} (~${res.savedTextTokens} token text đầu vào)!`;
-        await autoFillDueDate(state.currentEntry, res.summary);
+        state.multiTasks = [];
+        if ($('taskPanel').classList.contains('open')) await scanMultiTasks(true);
         await refreshAll();
       }
       $('summaryBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -553,24 +569,8 @@ window.zagi.ready(() => {
       $('renameSpeakersBtn').disabled = false;
     }
   };
-  $('extractTasksBtn').onclick = async () => {
-    if (!state.currentEntry) return;
-    try {
-      const r = await window.zagi.backend.call('extractMultiTasks', {
-        filePath: state.selectedPath,
-        fileName: state.currentEntry.displayName || state.currentEntry.fileName,
-        summary: state.summaryText && state.summaryText.startsWith('Bạn là trợ lý') ? '' : state.summaryText,
-        transcript: state.currentEntry.transcript,
-      });
-      state.multiTasks = (r.items || []).map(x => ({ ...x, checked: true }));
-      renderMultiTasks();
-      $('actionMsg').textContent = `✅ Đã tách ${state.multiTasks.length} đầu việc.`;
-    } catch (err) {
-      $('actionMsg').textContent = `❌ ${err.message || err}`;
-    }
-  };
   $('createMultiBtn').onclick = async () => {
-    const picked = state.multiTasks.filter(x => x.checked !== false && x.title.trim());
+    const picked = state.multiTasks.filter(x => x.checked !== false && String(x.title || '').trim());
     if (!picked.length || !state.currentEntry) return;
     $('createMultiBtn').disabled = true;
     try {
@@ -585,38 +585,15 @@ window.zagi.ready(() => {
         tasks: picked.map(x => ({
           title: x.title.trim(),
           priority: x.priority || $('taskPrioritySelect').value || 'normal',
-          dueDate: x.dueDateMs || $('taskDueInput').value || undefined,
+          dueDate: x.dueDateLocal ? x.dueDateLocal : (x.dueDateMs || ''),
         })),
       });
       $('actionMsg').textContent = `✅ Đã tạo ${r.count} Task ERP!`;
+      $('taskPanel').classList.remove('open');
     } catch (err) {
       $('actionMsg').textContent = `❌ ${err.message || err}`;
     } finally {
-      $('createMultiBtn').disabled = false;
-    }
-  };
-  $('createTaskBtn').onclick = async () => {
-    if (!state.currentEntry || !state.currentEntry.transcript) return;
-    $('createTaskBtn').disabled = true;
-    $('actionMsg').textContent = '⏳ Đang tạo Task trên ERP Zagi…';
-    try {
-      const res = await window.zagi.backend.call('createErpTask', {
-        title: $('taskTitleInput').value.trim() || undefined,
-        projectId: $('taskProjectSelect').value || undefined,
-        priority: $('taskPrioritySelect').value || 'normal',
-        fileName: state.currentEntry.displayName || state.currentEntry.fileName,
-        filePath: state.selectedPath,
-        durationSec: Math.round(state.currentEntry.durationSec || 0),
-        transcript: state.currentEntry.transcript,
-        summary: state.summaryText && state.summaryText.startsWith('Bạn là trợ lý') ? '' : state.summaryText,
-        dueDate: $('taskDueInput').value,
-      });
-      const dueInfo = res.dueDateVi ? ` · Hạn: ${res.dueDateVi}` : '';
-      $('actionMsg').textContent = `✅ Đã tạo Task ERP: "${res.payload.title}"${dueInfo}`;
-    } catch (err) {
-      $('actionMsg').textContent = `❌ ${err.message || err}`;
-    } finally {
-      $('createTaskBtn').disabled = false;
+      updateCreateMultiButton();
     }
   };
   $('copyTranscriptBtn').onclick = async () => {
