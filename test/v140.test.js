@@ -8,6 +8,7 @@ const path = require('node:path');
 const {
   createWriteQueue,
   parseCallPeerId,
+  parseAccountIdFromPath,
   extractActionItems,
 } = require('../backend/helpers');
 const { audioMimeType, isPathInsideDir } = require('../backend/asrRunner');
@@ -26,9 +27,13 @@ describe('v1.4.0 helpers & safety guards', () => {
     assert.deepEqual(value, [1, 2, 3, 4]);
   });
 
-  it('parseCallPeerId extracts peer id from Zagi call filenames', () => {
+  it('parseCallPeerId and parseAccountIdFromPath extract IDs from Zagi call paths', () => {
     assert.equal(parseCallPeerId('call_1533087744_1798627903637.webm'), '1533087744');
     assert.equal(parseCallPeerId('voice_8378514785420.m4a'), '');
+    assert.equal(
+      parseAccountIdFromPath('/Users/u/Library/Application Support/Zagi/media/266746582522774820/calls/call_1533087744_1798627903637.webm'),
+      '266746582522774820'
+    );
   });
 
   it('extractActionItems parses multiple tasks with priorities and due dates from section 3', () => {

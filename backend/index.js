@@ -13,6 +13,7 @@ const {
   extractActionItems,
   createWriteQueue,
   parseCallPeerId,
+  parseAccountIdFromPath,
   formatRecordingDisplayName,
   segmentsToSrt,
   mergeStereoSegments,
@@ -71,15 +72,34 @@ async function saveSpeakerLabelForPeer(ctx, peerId, label) {
   });
 }
 
-async function tryResolveContactName(ctx, peerId) {
-  if (!peerId || !ctx || !ctx.zagi || typeof ctx.zagi.call !== 'function') return '';
+function pickDisplayName(obj) {
+  if (!obj || typeof obj !== 'object') return '';
+  const raw = obj.alias || obj.displayName || obj.display_name || obj.name || obj.zaloName || obj.zalo_name || '';
+  return String(raw || '').trim();
+}
+
+async function resolveCallParticipants(ctx, filePath, explicitThreadId = '') {
+  const out = { accountId: parseAccountIdFromPath(filePath), callId: parseCallPeerId(path.basename(filePath || '')), threadId: String(explicitThreadId || '').trim(), rightLabel: '', leftLabel: '' };
+  if (!ctx || !ctx.zagi || typeof ctx.zagi.call !== 'function' || !out.accountId) return out;
   try {
-    const res = await ctx.zagi.call('getContact', { contactId: peerId });
-    const name = res && (res.name || res.displayName || res.zaloName || (res.contact && res.contact.name));
-    return String(name || '').trim();
-  } catch {
-    return '';
+    const acc = await ctx.zagi.call('getAccount', { accountId: out.accountId });
+    out.leftLabel = pickDisplayName(acc && (acc.account || acc));
+  } catch { /* ignore */ }
+  if (!out.threadId && out.callId) {
+    try {
+      const hits = await ctx.zagi.call('searchMessages', { accountId: out.accountId, q: out.callId, limit: 10 });
+      const rows = Array.isArray(hits) ? hits : ((hits && (hits.results || hits.messages || hits.items)) || []);
+      const hit = rows.find(m => m && (m.thread_id || m.threadId));
+      if (hit) out.threadId = String(hit.thread_id || hit.threadId);
+    } catch { /* ignore */ }
   }
+  if (out.threadId) {
+    try {
+      const conv = await ctx.zagi.call('getConversation', { accountId: out.accountId, threadId: out.threadId });
+      out.rightLabel = pickDisplayName(conv && (conv.conversation || conv.contact || conv));
+    } catch { /* ignore */ }
+  }
+  return out;
 }
 
 const commands = {
@@ -149,28 +169,37 @@ const commands = {
       getSpeakerLabelMap(ctx),
     ]);
     const byPath = new Map(history.map(h => [h.filePath, h]));
-    return {
-      ok: true,
-      mediaRoot,
-      items: items.slice(0, 100).map((it) => {
-        const prev = byPath.get(it.path);
-        const peerId = parseCallPeerId(it.name);
-        const remembered = (peerId && speakerLabels[peerId]) || '';
-        const label = (prev && prev.rightLabel && prev.rightLabel !== 'Khách hàng')
-          ? prev.rightLabel
-          : (remembered || (it.kind === 'call' ? 'Cuoc_goi' : 'Voice'));
-        const displayName = (prev && prev.displayName) || formatRecordingDisplayName(label, it.mtimeMs);
-        return {
-          ...it,
-          id: fileIdOf(it.path),
-          peerId,
-          displayName,
-          savedRightLabel: remembered,
-          hasTranscript: Boolean(prev && prev.transcript),
-          hasSummary: Boolean(prev && prev.summary),
-        };
-      }),
-    };
+    const resolvedItems = await Promise.all(items.slice(0, 100).map(async (it) => {
+      const prev = byPath.get(it.path);
+      const peerId = parseCallPeerId(it.name);
+      let remembered = (peerId && speakerLabels[peerId]) || '';
+      let resolvedLeft = (prev && prev.leftLabel) || '';
+      if ((!remembered || remembered === 'Khách hàng') && it.kind === 'call' && peerId) {
+        const info = await resolveCallParticipants(ctx, it.path);
+        if (info.rightLabel) {
+          remembered = info.rightLabel;
+          await saveSpeakerLabelForPeer(ctx, peerId, remembered);
+        }
+        if (!resolvedLeft && info.leftLabel) resolvedLeft = info.leftLabel;
+      }
+      const label = (prev && prev.rightLabel && prev.rightLabel !== 'Khách hàng')
+        ? prev.rightLabel
+        : (remembered || (it.kind === 'call' ? 'Cuoc_goi' : 'Voice'));
+      const displayName = (prev && prev.rightLabel && prev.rightLabel !== 'Khách hàng' && prev.displayName)
+        ? prev.displayName
+        : formatRecordingDisplayName(label, it.mtimeMs);
+      return {
+        ...it,
+        id: fileIdOf(it.path),
+        peerId,
+        displayName,
+        savedRightLabel: remembered,
+        savedLeftLabel: resolvedLeft,
+        hasTranscript: Boolean(prev && prev.transcript),
+        hasSummary: Boolean(prev && prev.summary),
+      };
+    }));
+    return { ok: true, mediaRoot, items: resolvedItems };
   },
 
   async readAudioDataUrl(params, ctx) {
@@ -209,13 +238,24 @@ const commands = {
     const peerId = parseCallPeerId(baseName);
     const speakerLabels = await getSpeakerLabelMap(ctx);
     const explicitRight = String((params && params.rightLabel) || '').trim();
+    const explicitLeft = String((params && params.leftLabel) || '').trim();
+    const explicitThreadId = String((params && params.threadId) || '').trim();
     let rightLabel = explicitRight;
-    if (!rightLabel || rightLabel === 'Khách hàng') {
+    let leftLabel = explicitLeft;
+    const needRight = !rightLabel || rightLabel === 'Khách hàng';
+    const needLeft = !leftLabel || leftLabel === 'Tôi (Mic)';
+    let resolved = null;
+    if (needRight || needLeft) {
+      resolved = await resolveCallParticipants(ctx, filePath, explicitThreadId);
+    }
+    if (needRight) {
       rightLabel = (peerId && speakerLabels[peerId])
-        || (await tryResolveContactName(ctx, peerId))
+        || (resolved && resolved.rightLabel)
         || 'Khách hàng';
     }
-    const leftLabel = String((params && params.leftLabel) || 'Tôi (Mic)').trim() || 'Tôi (Mic)';
+    if (needLeft) {
+      leftLabel = (resolved && resolved.leftLabel) || 'Tôi (Mic)';
+    }
     const splitStereo = (params && params.splitStereo !== false) && probeAudioChannels(filePath) >= 2;
     const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const tmpFiles = [];
@@ -680,8 +720,9 @@ module.exports = {
         try { lp = typeof msg.local_paths === 'string' ? JSON.parse(msg.local_paths || '{}') : (msg.local_paths || {}); } catch { lp = {}; }
         const filePath = String(lp.main || lp.file || lp.voice || '').trim();
         if (!filePath || !fs.existsSync(filePath)) return;
+        const threadId = String(msg.thread_id || msg.threadId || '').trim();
         try {
-          await commands.transcribe({ filePath, leftLabel: 'Tôi (Mic)', rightLabel: 'Khách hàng', splitStereo: true }, ctx);
+          await commands.transcribe({ filePath, threadId, splitStereo: true }, ctx);
         } catch { /* silent background failure */ }
       });
     }

@@ -52,7 +52,7 @@ function renderList() {
     metaEl.className = 'item-meta';
     metaEl.textContent = `${tag}  ${it.sizeMB} MB  ${fmtDate(it.mtimeMs)} ${done}`;
     el.append(nameEl, metaEl);
-    el.onclick = () => selectFile(it.path, it.displayName || it.name, it.savedRightLabel);
+    el.onclick = () => selectFile(it.path, it.displayName || it.name, it.savedRightLabel, it.savedLeftLabel);
     box.appendChild(el);
   }
 }
@@ -200,8 +200,8 @@ function renderEntry(entry) {
   $('copyMdBtn').disabled = !hasTr;
   $('copySrtBtn').disabled = !(entry && Array.isArray(entry.segments) && entry.segments.length > 0);
   $('renameSpeakersBtn').disabled = !(entry && entry.stereo);
-  if (entry && entry.leftLabel) $('leftLabelInput').value = entry.leftLabel;
-  if (entry && entry.rightLabel) $('rightLabelInput').value = entry.rightLabel;
+  if (entry && entry.leftLabel && entry.leftLabel !== 'Tôi (Mic)') $('leftLabelInput').value = entry.leftLabel;
+  if (entry && entry.rightLabel && entry.rightLabel !== 'Khách hàng') $('rightLabelInput').value = entry.rightLabel;
   if (!hasTr) {
     $('taskDueInput').value = '';
     $('transcriptBox').className = 'text-box muted';
@@ -220,7 +220,7 @@ function renderEntry(entry) {
   renderSummary(entry.summary || '');
 }
 
-function selectFile(filePath, displayName, savedRightLabel) {
+function selectFile(filePath, displayName, savedRightLabel, savedLeftLabel) {
   if (state.selectedPath !== filePath) {
     state.dueTouchedFor = '';
     state.multiTasks = [];
@@ -228,6 +228,7 @@ function selectFile(filePath, displayName, savedRightLabel) {
     $('taskTitleInput').value = '';
     renderMultiTasks();
     if (savedRightLabel) $('rightLabelInput').value = savedRightLabel;
+    if (savedLeftLabel) $('leftLabelInput').value = savedLeftLabel;
   }
   state.selectedPath = filePath;
   $('selectedTitle').textContent = displayName || filePath;

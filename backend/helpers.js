@@ -172,9 +172,16 @@ function createWriteQueue() {
   };
 }
 
-/** Extracts peer/contact ID from call recording filenames like `call_1533087744_1798627903637.webm`. */
+/** Extracts peer/call ID from call recording filenames like `call_1533087744_1798627903637.webm`. */
 function parseCallPeerId(fileName) {
   const m = /^call_([a-zA-Z0-9-]+)_\d{10,}/.exec(String(fileName || ''));
+  return m ? m[1] : '';
+}
+
+/** Extracts Zagi accountId from media paths like `.../Zagi/media/<accountId>/calls/call_*.webm`. */
+function parseAccountIdFromPath(filePath) {
+  const norm = String(filePath || '').replace(/\\/g, '/');
+  const m = /\/media\/([^/]+)\//.exec(norm);
   return m ? m[1] : '';
 }
 
@@ -235,6 +242,7 @@ module.exports = {
   extractActionItems,
   createWriteQueue,
   parseCallPeerId,
+  parseAccountIdFromPath,
   formatTimeTag,
   formatSrtTime,
   formatRecordingDisplayName,
