@@ -42,6 +42,23 @@ async function suggestDue(transcript, summary) {
   } catch { /* ignore */ }
 }
 
+async function runLongJob(startCmd, params, onTick) {
+  const started = await window.zagi.backend.call(startCmd, params);
+  const jobId = started && started.jobId;
+  if (!jobId) throw new Error('Không khởi tạo được tác vụ nền.');
+  while (true) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const job = await window.zagi.backend.call('getJob', { jobId });
+    if (!job || job.status === 'missing') throw new Error('Tác vụ đã bị gián đoạn.');
+    if (job.status === 'running') {
+      if (onTick) onTick(job.elapsedSec || 0);
+      continue;
+    }
+    if (job.status === 'error') throw new Error(job.error || 'Tác vụ thất bại.');
+    return job.result;
+  }
+}
+
 window.zagi.ready(() => {
   if (window.zagi.ui && window.zagi.ui.onContext) {
     window.zagi.ui.onContext((ctx) => {
@@ -85,7 +102,9 @@ window.zagi.ready(() => {
     $('refineBtn').disabled = true;
     $('msg').textContent = '⏳ Đang chuẩn hoá chép lời…';
     try {
-      const r = await window.zagi.backend.call('refineTranscript', { filePath: selectedPath, transcript: current.transcript });
+      const r = await runLongJob('startRefineJob', { filePath: selectedPath, transcript: current.transcript }, (sec) => {
+        $('msg').textContent = `⏳ Đang chuẩn hoá chép lời… (${sec}s)`;
+      });
       if (r.mode === 'prompt_only') {
         $('msg').textContent = '💡 Chưa có AI cục bộ/API Key.';
         return;
@@ -106,7 +125,9 @@ window.zagi.ready(() => {
     $('sumBtn').disabled = true;
     $('msg').textContent = '⏳ Đang tóm tắt…';
     try {
-      const r = await window.zagi.backend.call('summarize', { filePath: selectedPath, transcript: current.transcript });
+      const r = await runLongJob('startSummarizeJob', { filePath: selectedPath, transcript: current.transcript }, (sec) => {
+        $('msg').textContent = `⏳ Đang tóm tắt… (${sec}s)`;
+      });
       if (r.mode === 'prompt_only') {
         summaryText = '';
         $('out').className = 'out';

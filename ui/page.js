@@ -308,6 +308,23 @@ async function refreshAll() {
   }
 }
 
+async function runLongJob(startCmd, params, onTick) {
+  const started = await window.zagi.backend.call(startCmd, params);
+  const jobId = started && started.jobId;
+  if (!jobId) throw new Error('Không khởi tạo được tác vụ nền.');
+  while (true) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const job = await window.zagi.backend.call('getJob', { jobId });
+    if (!job || job.status === 'missing') throw new Error('Tác vụ đã bị gián đoạn.');
+    if (job.status === 'running') {
+      if (onTick) onTick(job.elapsedSec || 0);
+      continue;
+    }
+    if (job.status === 'error') throw new Error(job.error || 'Tác vụ thất bại.');
+    return job.result;
+  }
+}
+
 window.zagi.ready(() => {
   refreshAll();
   loadErpProjects();
@@ -394,9 +411,11 @@ window.zagi.ready(() => {
     $('refineBtn').disabled = true;
     $('actionMsg').textContent = '⏳ Đang chuẩn hoá chính tả & từ tiếng Anh trong bản chép lời…';
     try {
-      const res = await window.zagi.backend.call('refineTranscript', {
+      const res = await runLongJob('startRefineJob', {
         filePath: state.selectedPath,
         transcript: state.currentEntry.transcript,
+      }, (sec) => {
+        $('actionMsg').textContent = `⏳ Đang chuẩn hoá chính tả & từ tiếng Anh… (${sec}s)`;
       });
       if (res.mode === 'prompt_only') {
         const errHint = Array.isArray(res.errors) && res.errors.length ? ` (${res.errors[0].slice(0, 140)})` : '';
@@ -419,9 +438,11 @@ window.zagi.ready(() => {
     $('summarizeBtn').disabled = true;
     $('actionMsg').textContent = '⏳ Đang tóm tắt cuộc gọi (5–6 câu + nhiệm vụ tiếp theo)…';
     try {
-      const res = await window.zagi.backend.call('summarize', {
+      const res = await runLongJob('startSummarizeJob', {
         filePath: state.selectedPath,
         transcript: state.currentEntry.transcript,
+      }, (sec) => {
+        $('actionMsg').textContent = `⏳ Đang tóm tắt cuộc gọi (5–6 câu + nhiệm vụ tiếp theo)… (${sec}s)`;
       });
       if (res.mode === 'prompt_only') {
         state.summaryText = res.promptText;

@@ -76,17 +76,53 @@ function parseAgyStreamJson(stdout) {
   return (assembled || lastResultText || '').trim();
 }
 
-function runAgyPrompt(promptText, opts = {}) {
+function runSpawnAsync(bin, args, { input = '', timeoutMs = 120_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const child = childProcess.spawn(bin, args, {
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { child.kill('SIGTERM'); } catch { /* ignore */ }
+      reject(new Error(`Quá thời gian chờ (${Math.round(timeoutMs / 1000)}s).`));
+    }, timeoutMs);
+    child.stdout.on('data', (chunk) => {
+      if (stdout.length < 8 * 1024 * 1024) stdout += chunk.toString('utf8');
+    });
+    child.stderr.on('data', (chunk) => {
+      if (stderr.length < 1 * 1024 * 1024) stderr += chunk.toString('utf8');
+    });
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on('close', (status) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ status, stdout, stderr });
+    });
+    try {
+      if (input) child.stdin.write(input);
+      child.stdin.end();
+    } catch { /* ignore broken pipe */ }
+  });
+}
+
+async function runAgyPrompt(promptText, opts = {}) {
   const bin = opts.bin || findAgy();
   if (!bin) throw new Error('Không tìm thấy Google Antigravity CLI (agy).');
-  const spawnSync = opts.spawnSync || childProcess.spawnSync;
   const args = [`-p=${String(promptText || '')}`, '--output-format', 'stream-json', '--no-server', '--disable-slash-commands'];
-  const res = spawnSync(bin, args, {
-    encoding: 'utf8',
-    windowsHide: true,
-    timeout: opts.timeoutMs || 90_000,
-    maxBuffer: 8 * 1024 * 1024,
-  });
+  const res = opts.spawnSync
+    ? opts.spawnSync(bin, args, { encoding: 'utf8', windowsHide: true, timeout: opts.timeoutMs || 120_000, maxBuffer: 8 * 1024 * 1024 })
+    : await runSpawnAsync(bin, args, { timeoutMs: opts.timeoutMs || 120_000 });
   if (res.error) throw new Error(`Lỗi chạy agy CLI: ${res.error.message}`);
   const text = parseAgyStreamJson(res.stdout);
   if (!text) {
@@ -95,18 +131,13 @@ function runAgyPrompt(promptText, opts = {}) {
   return { text, engine: 'antigravity', model: 'Google Antigravity (cục bộ)' };
 }
 
-function runClaudePrompt(promptText, opts = {}) {
+async function runClaudePrompt(promptText, opts = {}) {
   const bin = opts.bin || findClaude();
   if (!bin) throw new Error('Không tìm thấy Claude Code CLI (claude).');
-  const spawnSync = opts.spawnSync || childProcess.spawnSync;
   const args = ['-p', '--output-format', 'json', '--tools', '', '--max-turns', '1', '--disallowedTools', 'mcp__*', '--strict-mcp-config'];
-  const res = spawnSync(bin, args, {
-    input: promptText,
-    encoding: 'utf8',
-    windowsHide: true,
-    timeout: opts.timeoutMs || 90_000,
-    maxBuffer: 8 * 1024 * 1024,
-  });
+  const res = opts.spawnSync
+    ? opts.spawnSync(bin, args, { input: promptText, encoding: 'utf8', windowsHide: true, timeout: opts.timeoutMs || 120_000, maxBuffer: 8 * 1024 * 1024 })
+    : await runSpawnAsync(bin, args, { input: promptText, timeoutMs: opts.timeoutMs || 120_000 });
   if (res.error) throw new Error(`Lỗi chạy claude CLI: ${res.error.message}`);
   let data;
   try { data = JSON.parse(String(res.stdout || '').trim()); } catch {

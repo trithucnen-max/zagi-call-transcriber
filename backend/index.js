@@ -202,7 +202,46 @@ async function runAiWithFallback(prompt, params, ctx) {
   return { ok: false, text: '', engine: '', model: '', usage: null, errors, fullPromptText };
 }
 
+// In-memory async job registry so long AI calls never hit Zagi's 30s RPC timeout.
+const asyncJobs = new Map();
+
+function createAsyncJob(runner) {
+  const jobId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const rec = { jobId, status: 'running', startedAt: Date.now(), result: null, error: '' };
+  asyncJobs.set(jobId, rec);
+  if (asyncJobs.size > 50) {
+    const oldest = asyncJobs.keys().next().value;
+    if (oldest) asyncJobs.delete(oldest);
+  }
+  Promise.resolve()
+    .then(runner)
+    .then((result) => { rec.status = 'done'; rec.result = result; })
+    .catch((err) => { rec.status = 'error'; rec.error = String((err && err.message) || err); });
+  return { ok: true, jobId, status: 'running' };
+}
+
 const commands = {
+  async getJob(params) {
+    const jobId = String((params && params.jobId) || '').trim();
+    const rec = asyncJobs.get(jobId);
+    if (!rec) return { ok: false, status: 'missing', error: 'Không tìm thấy tác vụ.' };
+    return {
+      ok: true,
+      jobId: rec.jobId,
+      status: rec.status,
+      elapsedSec: Math.round((Date.now() - rec.startedAt) / 1000),
+      result: rec.result,
+      error: rec.error,
+    };
+  },
+
+  async startSummarizeJob(params, ctx) {
+    return createAsyncJob(() => commands.summarize(params, ctx));
+  },
+
+  async startRefineJob(params, ctx) {
+    return createAsyncJob(() => commands.refineTranscript(params, ctx));
+  },
   async status(_params, ctx) {
     const bin = tinyasrBinPath();
     const binExists = fs.existsSync(bin);
