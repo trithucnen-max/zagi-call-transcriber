@@ -7,6 +7,8 @@ const {
   fileIdOf,
   estimateTokens,
   buildSummaryPrompt,
+  buildRefinePrompt,
+  parseRefinedSegments,
   formatCrmNoteContent,
   extractTaskDraft,
   formatRecordingDisplayName,
@@ -32,6 +34,24 @@ describe('helpers — unit tests', () => {
     assert.equal(estimateTokens(''), 0);
     assert.equal(estimateTokens('   '), 0);
     assert.ok(estimateTokens('Xin chào anh Kim, em gửi báo giá gối cổ DOCTORLOAN.') > 5);
+  });
+
+  it('should build refine prompt and remap refined lines back to original timestamps', () => {
+    const prompt = buildRefinePrompt('[00:20] Anh Huu: đẩy lên CloudFare');
+    assert.match(prompt.system, /GIỮ NGUYÊN 100% mốc thời gian/);
+    assert.match(prompt.user, /CloudFare/);
+
+    const oldSegs = [
+      { start: 20.4, end: 25.1, speaker: 'right', speakerLabel: 'Anh Huu', text: 'đẩy lên CloudFare' },
+      { start: 34.0, end: 35.2, speaker: 'left', speakerLabel: 'Duong Kim', text: 'vâng' },
+    ];
+    const refined = '[00:20] Anh Huu: đẩy lên Cloudflare\n[00:34] Duong Kim: Vâng.';
+    const mapped = parseRefinedSegments(refined, oldSegs);
+    assert.equal(mapped.length, 2);
+    assert.equal(mapped[0].start, 20.4);
+    assert.equal(mapped[0].speaker, 'right');
+    assert.equal(mapped[0].text, 'đẩy lên Cloudflare');
+    assert.equal(mapped[1].text, 'Vâng.');
   });
 
   it('should append custom instruction into summary system prompt when provided', () => {

@@ -8,6 +8,8 @@ const {
   fileIdOf,
   estimateTokens,
   buildSummaryPrompt,
+  buildRefinePrompt,
+  parseRefinedSegments,
   formatCrmNoteContent,
   extractTaskDraft,
   extractActionItems,
@@ -135,6 +137,69 @@ async function resolveCallParticipants(ctx, filePath, explicitThreadId = '') {
     } catch { /* ignore */ }
   }
   return out;
+}
+
+async function runAiWithFallback(prompt, params, ctx) {
+  const settings = ctx.settings || {};
+  const apiKey = ((ctx.zagi.secrets && (await ctx.zagi.secrets.get('aiApiKey'))) || settings.aiApiKey || '').trim();
+  const baseUrl = String(settings.aiBaseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const apiModel = String(settings.aiModel || 'gpt-4o-mini').trim();
+  const preference = (params && params.engine) || settings.aiEngine || 'auto';
+  const fullPromptText = `${prompt.system}\n\n${prompt.user}`;
+
+  const tryOrder = preference === 'antigravity' ? ['antigravity']
+    : preference === 'claude' ? ['claude']
+      : preference === 'api' ? ['api']
+        : ['antigravity', 'claude', 'api'];
+
+  const errors = [];
+  const runAgy = (ctx.localAi && ctx.localAi.runAgyPrompt) || runAgyPrompt;
+  const runClaude = (ctx.localAi && ctx.localAi.runClaudePrompt) || runClaudePrompt;
+  const engines = detectAiEngines({ apiKeyConfigured: Boolean(apiKey), preference });
+
+  for (const candidate of tryOrder) {
+    if (candidate === 'antigravity' && (ctx.localAi?.runAgyPrompt || engines.antigravityReady)) {
+      try {
+        const out = await runAgy(fullPromptText);
+        const text = String(out.text || '').trim();
+        if (text) return { ok: true, text, engine: 'antigravity', model: out.model || 'Google Antigravity', usage: null, errors, fullPromptText };
+      } catch (err) {
+        errors.push(`Antigravity: ${err.message || err}`);
+      }
+    } else if (candidate === 'claude' && (ctx.localAi?.runClaudePrompt || engines.claudeReady)) {
+      try {
+        const out = await runClaude(fullPromptText);
+        const text = String(out.text || '').trim();
+        if (text) return { ok: true, text, engine: 'claude', model: out.model || 'Claude Code', usage: null, errors, fullPromptText };
+      } catch (err) {
+        errors.push(`Claude: ${err.message || err}`);
+      }
+    } else if (candidate === 'api' && apiKey) {
+      try {
+        const fetchFn = (ctx.zagi && ctx.zagi.http && ctx.zagi.http.fetch) ? ctx.zagi.http.fetch.bind(ctx.zagi.http) : globalThis.fetch;
+        const res = await fetchFn(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify({
+            model: apiModel,
+            temperature: 0.2,
+            messages: [
+              { role: 'system', content: prompt.system },
+              { role: 'user', content: prompt.user },
+            ],
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error((data && data.error && data.error.message) || `HTTP ${res.status}`);
+        const text = String((((data.choices || [])[0] || {}).message || {}).content || '').trim();
+        if (!text) throw new Error('API không trả về nội dung.');
+        return { ok: true, text, engine: 'api', model: apiModel, usage: data.usage || null, errors, fullPromptText };
+      } catch (err) {
+        errors.push(`API: ${err.message || err}`);
+      }
+    }
+  }
+  return { ok: false, text: '', engine: '', model: '', usage: null, errors, fullPromptText };
 }
 
 const commands = {
@@ -436,113 +501,82 @@ const commands = {
     return { ok: true, entry: updatedEntry };
   },
 
-  async summarize(params, ctx) {
+  async refineTranscript(params, ctx) {
     const transcript = String((params && params.transcript) || '').trim();
     const filePath = String((params && params.filePath) || '').trim();
-    if (!transcript) throw new Error('Chưa có nội dung text (transcript) để tổng hợp.');
-    const settings = ctx.settings || {};
-    const apiKey = ((ctx.zagi.secrets && (await ctx.zagi.secrets.get('aiApiKey'))) || settings.aiApiKey || '').trim();
-    const baseUrl = String(settings.aiBaseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
-    const apiModel = String(settings.aiModel || 'gpt-4o-mini').trim();
-    const preference = (params && params.engine) || settings.aiEngine || 'auto';
-    const prompt = buildSummaryPrompt(transcript, (params && params.customPrompt) || settings.summaryPrompt);
-    const fullPromptText = `${prompt.system}\n\n${prompt.user}`;
-
-    const tryOrder = preference === 'antigravity' ? ['antigravity']
-      : preference === 'claude' ? ['claude']
-        : preference === 'api' ? ['api']
-          : ['antigravity', 'claude', 'api'];
-
-    const errors = [];
-    let summary = '';
-    let usedModel = '';
-    let usedEngine = '';
-    let usage = null;
-
-    const runAgy = (ctx.localAi && ctx.localAi.runAgyPrompt) || runAgyPrompt;
-    const runClaude = (ctx.localAi && ctx.localAi.runClaudePrompt) || runClaudePrompt;
-    const engines = detectAiEngines({ apiKeyConfigured: Boolean(apiKey), preference });
-
-    for (const candidate of tryOrder) {
-      if (candidate === 'antigravity' && (ctx.localAi?.runAgyPrompt || engines.antigravityReady)) {
-        try {
-          const out = await runAgy(fullPromptText);
-          summary = String(out.text || '').trim();
-          usedModel = out.model || 'Google Antigravity';
-          usedEngine = 'antigravity';
-          if (summary) break;
-        } catch (err) {
-          errors.push(`Antigravity: ${err.message || err}`);
-        }
-      } else if (candidate === 'claude' && (ctx.localAi?.runClaudePrompt || engines.claudeReady)) {
-        try {
-          const out = await runClaude(fullPromptText);
-          summary = String(out.text || '').trim();
-          usedModel = out.model || 'Claude Code';
-          usedEngine = 'claude';
-          if (summary) break;
-        } catch (err) {
-          errors.push(`Claude: ${err.message || err}`);
-        }
-      } else if (candidate === 'api' && apiKey) {
-        try {
-          const fetchFn = (ctx.zagi && ctx.zagi.http && ctx.zagi.http.fetch) ? ctx.zagi.http.fetch.bind(ctx.zagi.http) : globalThis.fetch;
-          const res = await fetchFn(`${baseUrl}/chat/completions`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${apiKey}`,
-            },
-            body: JSON.stringify({
-              model: apiModel,
-              temperature: 0.2,
-              messages: [
-                { role: 'system', content: prompt.system },
-                { role: 'user', content: prompt.user },
-              ],
-            }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            throw new Error((data && data.error && data.error.message) || `HTTP ${res.status}`);
-          }
-          summary = String((((data.choices || [])[0] || {}).message || {}).content || '').trim();
-          if (!summary) throw new Error('API không trả về nội dung.');
-          usedModel = apiModel;
-          usedEngine = 'api';
-          usage = data.usage || null;
-          break;
-        } catch (err) {
-          errors.push(`API: ${err.message || err}`);
-        }
-      }
-    }
-
-    if (!summary) {
+    if (!transcript) throw new Error('Chưa có bản chép lời để chuẩn hoá.');
+    const prompt = buildRefinePrompt(transcript);
+    const res = await runAiWithFallback(prompt, params, ctx);
+    if (!res.ok || !res.text) {
       return {
         ok: true,
         mode: 'prompt_only',
-        promptText: fullPromptText,
-        tokens: estimateTokens(transcript),
-        errors,
+        promptText: res.fullPromptText,
+        errors: res.errors,
       };
     }
-
+    const cleanText = res.text.replace(/^```[\w-]*\s*\n?|\n?```$/g, '').trim();
+    let updatedEntry = null;
     if (filePath) {
       await historyQueue(async () => {
         const history = await getHistoryList(ctx);
-        const updated = history.map(h => h.filePath === filePath ? { ...h, summary, summaryModel: usedModel, summarizedAt: Date.now() } : h);
+        const updated = history.map((h) => {
+          if (h.filePath !== filePath) return h;
+          updatedEntry = {
+            ...h,
+            rawTranscript: h.rawTranscript || h.transcript,
+            transcript: cleanText,
+            segments: parseRefinedSegments(cleanText, h.segments),
+            transcriptTokens: estimateTokens(cleanText),
+            refinedModel: res.model,
+            refinedAt: Date.now(),
+          };
+          return updatedEntry;
+        });
         await ctx.zagi.storage.set('history', updated);
       });
     }
-
     return {
       ok: true,
       mode: 'ai',
-      engine: usedEngine,
-      model: usedModel,
+      engine: res.engine,
+      model: res.model,
+      transcript: cleanText,
+      entry: updatedEntry,
+    };
+  },
+
+  async summarize(params, ctx) {
+    const transcript = String((params && params.transcript) || '').trim();
+    const filePath = String((params && params.filePath) || '').trim();
+    if (!transcript) throw new Error('Chưa có nội dung text (transcript) để tóm tắt.');
+    const settings = ctx.settings || {};
+    const prompt = buildSummaryPrompt(transcript, (params && params.customPrompt) || settings.summaryPrompt);
+    const res = await runAiWithFallback(prompt, params, ctx);
+    if (!res.ok || !res.text) {
+      return {
+        ok: true,
+        mode: 'prompt_only',
+        promptText: res.fullPromptText,
+        tokens: estimateTokens(transcript),
+        errors: res.errors,
+      };
+    }
+    const summary = res.text;
+    if (filePath) {
+      await historyQueue(async () => {
+        const history = await getHistoryList(ctx);
+        const updated = history.map(h => h.filePath === filePath ? { ...h, summary, summaryModel: res.model, summarizedAt: Date.now() } : h);
+        await ctx.zagi.storage.set('history', updated);
+      });
+    }
+    return {
+      ok: true,
+      mode: 'ai',
+      engine: res.engine,
+      model: res.model,
       summary,
-      usage,
+      usage: res.usage,
       savedTextTokens: estimateTokens(transcript),
     };
   },

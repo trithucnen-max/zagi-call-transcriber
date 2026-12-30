@@ -105,7 +105,7 @@ function renderSummary(text) {
   const sb = $('summaryBox');
   if (!text) {
     sb.className = 'text-box md-box muted';
-    sb.textContent = 'Sẵn sàng! Bấm "2. Tổng hợp AI".';
+    sb.textContent = 'Sẵn sàng! Bấm "3. Tóm tắt".';
     return;
   }
   sb.className = 'text-box md-box';
@@ -192,6 +192,7 @@ function renderEntry(entry) {
   state.currentEntry = entry || null;
   state.summaryText = (entry && entry.summary) || '';
   const hasTr = Boolean(entry && entry.transcript);
+  $('refineBtn').disabled = !hasTr;
   $('summarizeBtn').disabled = !hasTr;
   $('taskDueInput').disabled = !hasTr;
   $('createTaskBtn').disabled = !hasTr;
@@ -213,7 +214,7 @@ function renderEntry(entry) {
     return;
   }
   autoFillDueDate(entry);
-  $('tokenInfo').textContent = `~${entry.transcriptTokens || 0} token text`;
+  $('tokenInfo').textContent = `${entry.refinedAt ? '✨ Đã chuẩn hoá · ' : ''}~${entry.transcriptTokens || 0} token text`;
   $('perfBadge').textContent = entry.realtimeFactor ? `${entry.durationSec}s audio → ${entry.elapsedSec}s (${entry.realtimeFactor}× realtime)` : '';
   renderTranscript(entry);
   if (entry.displayName) $('selectedTitle').textContent = entry.displayName;
@@ -388,10 +389,35 @@ window.zagi.ready(() => {
       $('transcribeBtn').disabled = false;
     }
   };
+  $('refineBtn').onclick = async () => {
+    if (!state.currentEntry || !state.currentEntry.transcript) return;
+    $('refineBtn').disabled = true;
+    $('actionMsg').textContent = '⏳ Đang chuẩn hoá chính tả & từ tiếng Anh trong bản chép lời…';
+    try {
+      const res = await window.zagi.backend.call('refineTranscript', {
+        filePath: state.selectedPath,
+        transcript: state.currentEntry.transcript,
+      });
+      if (res.mode === 'prompt_only') {
+        const errHint = Array.isArray(res.errors) && res.errors.length ? ` (${res.errors[0].slice(0, 140)})` : '';
+        $('actionMsg').textContent = errHint
+          ? `⚠️ AI cục bộ gặp lỗi${errHint} — không chuẩn hoá được.`
+          : '💡 Chưa có AI cục bộ/API Key để chuẩn hoá bản chép lời.';
+        return;
+      }
+      if (res.entry) renderEntry(res.entry);
+      $('actionMsg').textContent = `✅ Đã chuẩn hoá bản chép lời bằng ${res.model}!`;
+      await refreshAll();
+    } catch (err) {
+      $('actionMsg').textContent = `❌ ${err.message || err}`;
+    } finally {
+      $('refineBtn').disabled = false;
+    }
+  };
   $('summarizeBtn').onclick = async () => {
     if (!state.currentEntry || !state.currentEntry.transcript) return;
     $('summarizeBtn').disabled = true;
-    $('actionMsg').textContent = '⏳ Đang tổng hợp transcript bằng AI…';
+    $('actionMsg').textContent = '⏳ Đang tóm tắt cuộc gọi (5–6 câu + nhiệm vụ tiếp theo)…';
     try {
       const res = await window.zagi.backend.call('summarize', {
         filePath: state.selectedPath,
@@ -409,7 +435,7 @@ window.zagi.ready(() => {
       } else {
         state.summaryText = res.summary;
         renderSummary(res.summary);
-        $('actionMsg').textContent = `✅ Đã tổng hợp bằng ${res.model} (~${res.savedTextTokens} token text đầu vào)!`;
+        $('actionMsg').textContent = `✅ Đã tóm tắt bằng ${res.model} (~${res.savedTextTokens} token text đầu vào)!`;
         await autoFillDueDate(state.currentEntry, res.summary);
         await refreshAll();
       }

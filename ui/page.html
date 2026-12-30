@@ -145,7 +145,8 @@
     }
     .card h2 {
       font-size: 0.94rem;
-      margin: 0 0 9px;
+      line-height: 1.4;
+      margin: 0 0 11px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -276,9 +277,10 @@
         <div class="row wrap" style="justify-content:space-between">
           <div class="toolbar-group">
             <button id="transcribeBtn" class="btn primary" disabled>1. Chép lời (0 token)</button>
-            <button id="summarizeBtn" class="btn" disabled>2. Tổng hợp AI</button>
-            <input id="taskDueInput" type="datetime-local" title="Hạn xử lý Task ERP (tự gợi ý từ AI/transcript)" aria-label="Hạn xử lý Task ERP" disabled />
-            <button id="createTaskBtn" class="btn" disabled>3. Tạo Task ERP</button>
+            <button id="refineBtn" class="btn" title="Dùng AI sửa lỗi chính tả, từ lặp và thuật ngữ tiếng Anh (vd: CloudFare → Cloudflare)" disabled>2. Chuẩn hoá chép lời</button>
+            <button id="summarizeBtn" class="btn" disabled>3. Tóm tắt</button>
+            <input id="taskDueInput" type="datetime-local" title="Hạn xử lý Task ERP (tự gợi ý từ bản tóm tắt)" aria-label="Hạn xử lý Task ERP" disabled />
+            <button id="createTaskBtn" class="btn" disabled>4. Tạo Task ERP</button>
             <button id="toggleTaskPanelBtn" class="btn sm" title="Chọn dự án ERP, mức ưu tiên & trích nhiều đầu việc" disabled>Tuỳ chọn task ▾</button>
           </div>
           <div class="toolbar-group">
@@ -336,8 +338,8 @@
       </div>
 
       <div class="card">
-        <h2><span>Tổng hợp thông tin bằng AI</span></h2>
-        <div id="summaryBox" class="text-box md-box muted">Bấm "2. Tổng hợp AI" sau khi chép lời để rút trích ý chính, nhu cầu khách, việc cần làm &amp; lịch hẹn.</div>
+        <h2><span>Tóm tắt cuộc gọi</span></h2>
+        <div id="summaryBox" class="text-box md-box muted">Bấm "3. Tóm tắt" sau khi chép lời để tóm tắt ngắn gọn 5–6 câu gồm nội dung chính, mục tiêu &amp; nhiệm vụ tiếp theo.</div>
       </div>
     </section>
   </main>

@@ -17,6 +17,50 @@ const DEFAULT_SUMMARY_SYSTEM = [
   'Mốc thời gian: Ghi mốc giờ/ngày hẹn cụ thể được nhắc tới (hoặc ghi "Không có").',
 ].join('\n');
 
+const DEFAULT_REFINE_SYSTEM = [
+  'Bạn là chuyên gia biên tập và chuẩn hoá văn bản chép lời (speech-to-text) tiếng Việt cho doanh nghiệp.',
+  'Nhiệm vụ: sửa các lỗi nhận dạng giọng nói, dấu câu, từ lặp/nói lắp (ví dụ "vừa vừa vừa", "cái build cái build") và viết đúng chính tả các thuật ngữ tiếng Anh/công nghệ (ví dụ "CloudFe"/"CloudFare" → "Cloudflare", "làm AZ" → "làm A–Z", "KB" → "KB", "gồ pê tô" → "GPT"...).',
+  'QUY TẮC BẮT BUỘC:',
+  '1. GIỮ NGUYÊN 100% mốc thời gian [mm:ss] và tên người nói ở đầu mỗi dòng (ví dụ "[00:20] Anh Huu Ct3: ...").',
+  '2. KHÔNG tóm tắt, KHÔNG rút gọn ý, KHÔNG bịa thêm thông tin, KHÔNG thêm lời chào hay giải thích bên ngoài.',
+  '3. Chỉ trả về đúng bản chép lời đã chuẩn hoá, sạch sẽ, dễ đọc.',
+].join('\n');
+
+function buildRefinePrompt(transcript) {
+  return {
+    system: DEFAULT_REFINE_SYSTEM,
+    user: `Chuẩn hoá lại bản chép lời sau:\n\n${String(transcript || '').trim()}`,
+  };
+}
+
+/**
+ * Maps AI-refined lines (`[mm:ss] Speaker: text`) back onto existing segment timings so
+ * click-to-seek timestamps keep working smoothly after normalization.
+ */
+function parseRefinedSegments(refinedText, oldSegments) {
+  const lines = String(refinedText || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const old = Array.isArray(oldSegments) ? oldSegments : [];
+  if (!lines.length || !old.length) return old;
+  const parsed = [];
+  for (const line of lines) {
+    const m = /^\[(\d{1,2}):(\d{2})\]\s*(?:([^:]{1,60}):\s*)?(.+)$/.exec(line);
+    if (!m) continue;
+    const sec = Number(m[1]) * 60 + Number(m[2]);
+    const label = m[3] ? m[3].trim() : '';
+    const text = m[4].trim();
+    const matched = old.find(s => Math.floor(Number(s.start) || 0) === sec && (!label || !s.speakerLabel || s.speakerLabel === label))
+      || old.find(s => Math.floor(Number(s.start) || 0) === sec);
+    parsed.push({
+      start: matched ? matched.start : sec,
+      end: matched ? matched.end : sec + 2,
+      speaker: matched ? matched.speaker : undefined,
+      speakerLabel: label || (matched && matched.speakerLabel) || '',
+      text,
+    });
+  }
+  return parsed.length >= Math.max(1, Math.floor(old.length * 0.5)) ? parsed : old;
+}
+
 function fileIdOf(filePath) {
   return crypto.createHash('sha1').update(String(filePath)).digest('hex').slice(0, 12);
 }
@@ -273,9 +317,12 @@ function extractActionItems({ summary, transcript, fileName, nowMs }) {
 module.exports = {
   MAX_CRM_NOTE_CHARS,
   DEFAULT_SUMMARY_SYSTEM,
+  DEFAULT_REFINE_SYSTEM,
   fileIdOf,
   estimateTokens,
   buildSummaryPrompt,
+  buildRefinePrompt,
+  parseRefinedSegments,
   formatCrmNoteContent,
   extractTaskDraft,
   extractActionItems,

@@ -65,6 +65,7 @@ window.zagi.ready(() => {
       summaryText = current.summary || '';
       $('out').className = 'out';
       $('out').textContent = current.transcript || '(trống)';
+      $('refineBtn').disabled = !current.transcript;
       $('sumBtn').disabled = !current.transcript;
       $('taskDueInput').disabled = !current.transcript;
       $('taskBtn').disabled = !current.transcript;
@@ -77,6 +78,27 @@ window.zagi.ready(() => {
       $('msg').textContent = `❌ ${err.message || err}`;
     } finally {
       $('goBtn').disabled = false;
+    }
+  };
+  $('refineBtn').onclick = async () => {
+    if (!current || !current.transcript) return;
+    $('refineBtn').disabled = true;
+    $('msg').textContent = '⏳ Đang chuẩn hoá chép lời…';
+    try {
+      const r = await window.zagi.backend.call('refineTranscript', { filePath: selectedPath, transcript: current.transcript });
+      if (r.mode === 'prompt_only') {
+        $('msg').textContent = '💡 Chưa có AI cục bộ/API Key.';
+        return;
+      }
+      if (r.entry) current = r.entry;
+      else current.transcript = r.transcript;
+      $('out').className = 'out';
+      $('out').textContent = current.transcript;
+      $('msg').textContent = `✅ Đã chuẩn hoá (${r.model})`;
+    } catch (err) {
+      $('msg').textContent = `❌ ${err.message || err}`;
+    } finally {
+      $('refineBtn').disabled = false;
     }
   };
   $('sumBtn').onclick = async () => {
