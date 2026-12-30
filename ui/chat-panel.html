@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Chép lời &amp; Tóm tắt</title>
+  <script src="/__zagi/sdk.js"></script>
+  <script src="shared.js" defer></script>
+  <style>
+    :root { --bg: var(--dp-bg, #f8fafc); --card: var(--dp-card, #fff); --fg: var(--dp-fg, #0f172a); --muted: var(--dp-muted, #64748b); --border: var(--dp-border, #e2e8f0); --accent: #2563eb; }
+    * { box-sizing: border-box; }
+    html { font-size: var(--dp-font-size, 13.5px); }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--fg); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+    .btn { border: 1px solid var(--border); background: var(--card); color: var(--fg); padding: 5px 10px; border-radius: 7px; font-size: 0.82rem; font-weight: 600; cursor: pointer; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .muted { color: var(--muted); font-size: 0.8rem; }
+    .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .list { display: flex; flex-direction: column; gap: 6px; max-height: 200px; overflow-y: auto; }
+    .item { padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+    .item:hover, .item.active { border-color: var(--accent); background: rgba(37,99,235,0.06); }
+    .out { white-space: pre-wrap; font-size: 0.84rem; line-height: 1.5; max-height: 240px; overflow-y: auto; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); }
+    .md-box { white-space: normal; }
+    .md-h, .md-num { font-weight: 700; margin-top: 4px; }
+    .md-li { padding-left: 10px; }
+    .md-gap { height: 4px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div style="font-weight:700;margin-bottom:4px">🎙️ Chép lời cục bộ (tinyasr)</div>
+    <div id="ctxInfo" class="muted">Đang lấy danh sách ghi âm…</div>
+  </div>
+  <div class="card">
+    <div id="list" class="list"></div>
+  </div>
+  <div class="card">
+    <div class="row" style="margin-bottom:8px">
+      <button id="goBtn" class="btn primary" disabled>Chép lời</button>
+      <button id="sumBtn" class="btn" disabled>Tóm tắt AI</button>
+      <button id="crmBtn" class="btn" disabled>Lưu CRM</button>
+      <input id="taskDueInput" type="datetime-local" title="Hạn xử lý Task ERP (tuỳ chọn)" aria-label="Hạn xử lý Task ERP" disabled style="padding:4px 6px;border-radius:7px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font-size:0.78rem;font-family:inherit" />
+      <button id="taskBtn" class="btn" disabled>Tạo Task</button>
+      <button id="copyBtn" class="btn" disabled>Copy</button>
+    </div>
+    <div id="msg" class="muted" style="margin-bottom:6px"></div>
+    <div id="out" class="out muted">Chọn một file ghi âm phía trên.</div>
+  </div>
+  <script src="chat-panel.js" defer></script>
+</body>
+</html>

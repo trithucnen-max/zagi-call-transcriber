@@ -1,0 +1,141 @@
+{
+  "id": "io.github.trithucnen-max.call-transcriber",
+  "name": "Zagi Call Transcriber (tinyasr)",
+  "version": "1.4.0",
+  "apiVersion": 1,
+  "minZagiVersion": "4.0.0",
+  "description": "Chuyển file ghi âm cuộc gọi & tin nhắn thoại trong Zagi thành văn bản hoàn toàn cục bộ bằng tinyasr (Tiếng Việt ~39 MB, 0 token), tổng hợp AI, lưu Ghi chú CRM, tạo Task ERP và cung cấp node Workflow audioToText.",
+  "author": "Zagi Community",
+  "homepage": "https://github.com/trithucnen-max/zagi-call-transcriber",
+  "runtime": "local",
+  "permissions": [
+    "ui:pages",
+    "ui:chat-panel",
+    "storage",
+    "network",
+    "system:programs",
+    "accounts:read",
+    "chat:read",
+    "media:read",
+    "crm:write",
+    "erp:read",
+    "erp:write",
+    "workflow:nodes"
+  ],
+  "accounts": "all",
+  "ui": {
+    "entry": "ui/page.html"
+  },
+  "backend": {
+    "entry": "backend/index.js"
+  },
+  "contributes": {
+    "pages": [
+      {
+        "id": "transcriber",
+        "title": "Ghi âm → Text (AI)",
+        "path": "ui/page.html"
+      }
+    ],
+    "chatPanels": [
+      {
+        "id": "call-panel",
+        "title": "Chép lời & Tóm tắt",
+        "path": "ui/chat-panel.html",
+        "width": 340
+      }
+    ],
+    "workflowNodes": [
+      {
+        "type": "call-transcriber.audioToText",
+        "label": "Chép lời ghi âm (tinyasr)",
+        "group": "Call Transcriber",
+        "description": "Chuyển file âm thanh (.webm/.wav/.m4a/.mp3/.ogg) thành văn bản cục bộ 0 token, tuỳ chọn tóm tắt AI.",
+        "configSchema": {
+          "type": "object",
+          "properties": {
+            "filePath": {
+              "type": "string",
+              "title": "Đường dẫn file âm thanh",
+              "default": "{{ $trigger.filePath }}",
+              "x-template": true
+            },
+            "lang": {
+              "type": "string",
+              "title": "Ngôn ngữ",
+              "default": "vi",
+              "enum": ["vi", "en"]
+            },
+            "summarize": {
+              "type": "boolean",
+              "title": "Tóm tắt bằng AI sau khi chép lời",
+              "default": false
+            },
+            "customPrompt": {
+              "type": "string",
+              "title": "Yêu cầu tóm tắt bổ sung (tuỳ chọn)",
+              "default": "",
+              "x-template": true
+            }
+          }
+        }
+      }
+    ],
+    "settings": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "lang": {
+            "type": "string",
+            "title": "Ngôn ngữ nhận dạng mặc định",
+            "default": "vi",
+            "enum": ["vi", "en"]
+          },
+          "threads": {
+            "type": "number",
+            "title": "Số luồng CPU cho tinyasr",
+            "default": 4,
+            "minimum": 1,
+            "maximum": 16
+          },
+          "autoTranscribeCalls": {
+            "type": "boolean",
+            "title": "Tự động chép lời ngầm sau mỗi cuộc gọi kết thúc (0 token)",
+            "default": false
+          },
+          "aiEngine": {
+            "type": "string",
+            "title": "Nguồn AI tổng hợp (ưu tiên AI cục bộ không cần API Key)",
+            "default": "auto",
+            "enum": ["auto", "antigravity", "claude", "api"]
+          },
+          "defaultErpProjectId": {
+            "type": "string",
+            "title": "Mã dự án ERP mặc định khi tạo Task (tuỳ chọn)",
+            "default": ""
+          },
+          "aiBaseUrl": {
+            "type": "string",
+            "title": "AI Base URL (chuẩn OpenAI / Gemini / 9Router)",
+            "default": "https://api.openai.com/v1"
+          },
+          "aiModel": {
+            "type": "string",
+            "title": "Model AI dùng để tổng hợp text",
+            "default": "gpt-4o-mini"
+          },
+          "aiApiKey": {
+            "type": "string",
+            "title": "API Key AI (tuỳ chọn — để trống nếu chỉ copy prompt)",
+            "x-secret": true
+          },
+          "summaryPrompt": {
+            "type": "string",
+            "title": "Yêu cầu tổng hợp tuỳ chỉnh (tuỳ chọn)",
+            "default": ""
+          }
+        }
+      }
+    }
+  }
+}

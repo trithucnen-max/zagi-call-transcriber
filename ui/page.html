@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Zagi Call Transcriber (tinyasr)</title>
+  <script src="/__zagi/sdk.js"></script>
+  <script src="shared.js" defer></script>
+  <style>
+    :root {
+      --bg: var(--dp-bg, #f8fafc);
+      --card: var(--dp-card, #ffffff);
+      --fg: var(--dp-fg, #0f172a);
+      --muted: var(--dp-muted, #64748b);
+      --border: var(--dp-border, #e2e8f0);
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --ok: #16a34a;
+      --warn: #d97706;
+      --danger: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    html { font-size: var(--dp-font-size, 14px); }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 18px;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+    header h1 { font-size: 1.02rem; margin: 0; display: flex; align-items: center; gap: 8px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .badge.ok { color: var(--ok); border-color: rgba(22,163,74,0.35); background: rgba(22,163,74,0.08); }
+    .badge.warn { color: var(--warn); border-color: rgba(217,119,6,0.35); background: rgba(217,119,6,0.08); }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--fg);
+      padding: 6px 11px;
+      border-radius: 8px;
+      font-size: 0.83rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn.sm { padding: 4px 8px; font-size: 0.78rem; }
+    .btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn.primary:hover:not(:disabled) { background: var(--accent-hover); color: #fff; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 350px 1fr;
+      overflow: hidden;
+    }
+    aside {
+      border-right: 1px solid var(--border);
+      background: var(--card);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .aside-top {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .row { display: flex; gap: 6px; align-items: center; }
+    .wrap { flex-wrap: wrap; }
+    .spacer { flex: 1; }
+    input[type="text"], input[type="search"], input[type="datetime-local"], select {
+      flex: 1;
+      min-width: 0;
+      padding: 6px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--fg);
+      font-size: 0.83rem;
+      font-family: inherit;
+    }
+    input[type="datetime-local"], select { flex: 0 0 auto; padding: 5px 8px; font-size: 0.8rem; }
+    .chips { display: flex; gap: 4px; flex-wrap: wrap; }
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .item {
+      padding: 9px 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      cursor: pointer;
+      background: var(--card);
+      transition: border-color 0.15s;
+    }
+    .item:hover, .item.active { border-color: var(--accent); background: rgba(37,99,235,0.05); }
+    .item-name { font-weight: 600; font-size: 0.85rem; word-break: break-word; }
+    .item-meta { font-size: 0.74rem; color: var(--muted); margin-top: 3px; display: flex; gap: 6px; flex-wrap: wrap; }
+    .workspace {
+      padding: 14px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 13px 15px;
+    }
+    .card h2 {
+      font-size: 0.94rem;
+      margin: 0 0 9px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    audio { width: 100%; height: 34px; margin-top: 8px; border-radius: 8px; }
+    .toolbar-group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .toolbar-divider { width: 1px; height: 22px; background: var(--border); margin: 0 2px; }
+    .task-panel {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--bg);
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .task-panel.open { display: flex; }
+    .task-check-list { display: flex; flex-direction: column; gap: 5px; }
+    .task-check-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 8px;
+      border-radius: 7px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      font-size: 0.82rem;
+    }
+    .task-check-item input[type="text"] { border: 0; background: transparent; padding: 2px 4px; }
+    .task-due-tag { font-size: 0.72rem; color: var(--accent); white-space: nowrap; }
+    .text-box {
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: inherit;
+      font-size: 0.88rem;
+      line-height: 1.55;
+      margin: 0;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      max-height: 300px;
+      overflow-y: auto;
+    }
+    .md-box { white-space: normal; }
+    .md-h { font-weight: 700; font-size: 0.92rem; margin: 6px 0 3px; color: var(--fg); }
+    .md-num { font-weight: 700; margin-top: 6px; }
+    .md-li { padding-left: 12px; margin: 2px 0; }
+    .md-p { margin: 2px 0; }
+    .md-gap { height: 5px; }
+    .inline-code { background: rgba(15,23,42,0.07); padding: 1px 4px; border-radius: 4px; font-family: ui-monospace, monospace; font-size: 0.84em; }
+    .seg { display: flex; gap: 10px; padding: 4px 0; border-bottom: 1px dashed var(--border); font-size: 0.87rem; }
+    .seg:last-child { border-bottom: 0; }
+    .ts {
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+      font-size: 0.79rem;
+      min-width: 58px;
+      background: none;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+      text-align: left;
+      font-family: inherit;
+    }
+    .ts:hover { text-decoration: underline; }
+    mark.kw-phone { background: #dbeafe; color: #1e40af; padding: 0 3px; border-radius: 3px; }
+    mark.kw-money { background: #fef3c7; color: #92400e; padding: 0 3px; border-radius: 3px; font-weight: 600; }
+    mark.kw-urgent { background: #fee2e2; color: #991b1b; padding: 0 3px; border-radius: 3px; font-weight: 600; }
+    mark.kw-deal { background: #dcfce7; color: #166534; padding: 0 3px; border-radius: 3px; font-weight: 600; }
+    .muted { color: var(--muted); font-size: 0.82rem; }
+    .toast { font-size: 0.81rem; color: var(--accent); font-weight: 600; }
+    @media (max-width: 960px) {
+      main { grid-template-columns: 280px 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🎙️ Ghi âm cuộc gọi → Văn bản &amp; Tóm tắt AI <span class="badge">tinyasr cục bộ</span></h1>
+    <div class="row wrap">
+      <span id="aiBadge" class="badge">🤖 AI: …</span>
+      <span id="statusBadge" class="badge">Đang kiểm tra…</span>
+      <button id="downloadBtn" class="btn primary sm" style="display:none">Tải model Tiếng Việt (36 MB)</button>
+      <button id="refreshBtn" class="btn sm">Làm mới</button>
+    </div>
+  </header>
+
+  <main>
+    <aside>
+      <div class="aside-top">
+        <div class="row">
+          <input id="customPath" type="text" placeholder="Dán đường dẫn file (.webm/.m4a/.mp3)…" />
+          <button id="runPathBtn" class="btn primary sm">Chạy</button>
+        </div>
+        <div class="row">
+          <input id="searchInput" type="search" placeholder="Tìm tên khách, ngày, tên file…" />
+        </div>
+        <div class="chips" id="filterChips">
+          <button class="chip active" data-filter="all">Tất cả</button>
+          <button class="chip" data-filter="pending">Chưa chép</button>
+          <button class="chip" data-filter="transcribed">Đã chép</button>
+          <button class="chip" data-filter="summarized">Đã tóm tắt</button>
+        </div>
+        <div class="row" style="justify-content:space-between">
+          <label class="muted" style="display:flex;align-items:center;gap:5px;cursor:pointer">
+            <input id="includeVoices" type="checkbox" /> Gồm voice
+          </label>
+          <div class="row">
+            <span id="countLabel" class="muted">0 file</span>
+            <button id="batchBtn" class="btn sm" title="Chép lời tuần tự tối đa 10 cuộc gọi chưa xử lý">Chép hàng loạt</button>
+          </div>
+        </div>
+      </div>
+      <div id="recordingList" class="list"></div>
+    </aside>
+
+    <section class="workspace">
+      <div class="card">
+        <h2>
+          <span id="selectedTitle">Chọn một file ghi âm bên trái hoặc dán đường dẫn</span>
+          <span id="perfBadge" class="toast"></span>
+        </h2>
+
+        <div class="row wrap" style="justify-content:space-between">
+          <div class="toolbar-group">
+            <button id="transcribeBtn" class="btn primary" disabled>1. Chép lời (0 token)</button>
+            <button id="summarizeBtn" class="btn" disabled>2. Tổng hợp AI</button>
+            <input id="taskDueInput" type="datetime-local" title="Hạn xử lý Task ERP (tự gợi ý từ AI/transcript)" aria-label="Hạn xử lý Task ERP" disabled />
+            <button id="createTaskBtn" class="btn" disabled>3. Tạo Task ERP</button>
+            <button id="toggleTaskPanelBtn" class="btn sm" title="Chọn dự án ERP, mức ưu tiên & trích nhiều đầu việc" disabled>Tuỳ chọn task ▾</button>
+          </div>
+          <div class="toolbar-group">
+            <button id="copyTranscriptBtn" class="btn sm" disabled>Copy Text</button>
+            <button id="copyMdBtn" class="btn sm" disabled>Markdown</button>
+            <button id="copySrtBtn" class="btn sm" disabled>.SRT</button>
+          </div>
+        </div>
+
+        <audio id="audioPlayer" controls preload="none" style="display:none"></audio>
+
+        <div id="taskPanel" class="task-panel">
+          <div class="row wrap">
+            <input id="taskTitleInput" type="text" placeholder="Tiêu đề Task ERP (để trống = tự lấy từ AI)" />
+            <select id="taskProjectSelect" aria-label="Dự án ERP">
+              <option value="">Dự án mặc định</option>
+            </select>
+            <select id="taskPrioritySelect" aria-label="Mức ưu tiên">
+              <option value="normal">Bình thường</option>
+              <option value="high">Cao</option>
+              <option value="urgent">Khẩn cấp</option>
+              <option value="low">Thấp</option>
+            </select>
+          </div>
+          <div class="row wrap" style="justify-content:space-between">
+            <span class="muted"><strong>Đầu việc trích xuất (Multi-task):</strong> tích chọn để tạo nhiều task 1 lần</span>
+            <div class="row">
+              <button id="extractTasksBtn" class="btn sm">Quét đầu việc</button>
+              <button id="createMultiBtn" class="btn primary sm" disabled>Tạo các task đã chọn</button>
+            </div>
+          </div>
+          <div id="multiTaskList" class="task-check-list muted">Bấm "Quét đầu việc" sau khi có tóm tắt AI hoặc transcript.</div>
+        </div>
+
+        <div class="row wrap" style="margin-top:8px">
+          <span class="muted">Gán tên 2 loa:</span>
+          <input id="leftLabelInput" type="text" value="Tôi (Mic)" placeholder="Kênh trái (Mic)" style="max-width:150px" />
+          <input id="rightLabelInput" type="text" value="Khách hàng" placeholder="Kênh phải (Khách hàng)" style="max-width:165px" />
+          <button id="renameSpeakersBtn" class="btn sm" disabled>Áp dụng tên</button>
+          <span class="spacer"></span>
+          <label class="muted" style="display:flex;align-items:center;gap:4px;cursor:pointer">
+            <input id="highlightToggle" type="checkbox" checked /> Đánh dấu từ khoá
+          </label>
+        </div>
+
+        <div id="actionMsg" class="muted" style="margin-top:8px"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Văn bản chép lời (Transcript) <span class="muted" style="font-weight:400">· bấm [mm:ss] để tua audio</span></span>
+          <span id="tokenInfo" class="muted"></span>
+        </h2>
+        <div id="transcriptBox" class="text-box muted">Chưa có nội dung.</div>
+      </div>
+
+      <div class="card">
+        <h2><span>Tổng hợp thông tin bằng AI</span></h2>
+        <div id="summaryBox" class="text-box md-box muted">Bấm "2. Tổng hợp AI" sau khi chép lời để rút trích ý chính, nhu cầu khách, việc cần làm &amp; lịch hẹn.</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="page.js" defer></script>
+</body>
+</html>
