@@ -40,10 +40,36 @@ function updateBulkDeleteUi(visibleList) {
   selectAll.checked = visibleList.length > 0 && visibleList.every(it => state.checkedPaths.has(it.path));
 }
 
+function showConfirmDialog(message) {
+  return new Promise((resolve) => {
+    const modal = $('confirmModal');
+    const msgEl = $('confirmMessage');
+    const okBtn = $('confirmOkBtn');
+    const cancelBtn = $('confirmCancelBtn');
+    if (!modal || !msgEl || !okBtn || !cancelBtn) {
+      resolve(true);
+      return;
+    }
+    msgEl.textContent = message;
+    modal.classList.add('open');
+    const cleanup = (answer) => {
+      modal.classList.remove('open');
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      modal.onclick = null;
+      resolve(answer);
+    };
+    okBtn.onclick = () => cleanup(true);
+    cancelBtn.onclick = () => cleanup(false);
+    modal.onclick = (e) => { if (e.target === modal) cleanup(false); };
+  });
+}
+
 async function deleteFiles(paths) {
   const list = (paths || []).filter(Boolean);
   if (!list.length) return;
-  if (!window.confirm(`Xoá ${list.length} file ghi âm cùng toàn bộ bản chép lời & tóm tắt liên quan?`)) return;
+  const ok = await showConfirmDialog(`Xoá ${list.length} file ghi âm cùng toàn bộ bản chép lời & tóm tắt liên quan?`);
+  if (!ok) return;
   try {
     const r = await window.zagi.backend.call('deleteRecordings', { filePaths: list });
     for (const p of list) {

@@ -799,6 +799,7 @@ const commands = {
     const mediaRoot = defaultZagiMediaRoot();
     let deletedCount = 0;
     let remainingHistory = [];
+    const skipDbSync = Boolean(params && params.skipDbSync);
     await historyQueue(async () => {
       const history = await getHistoryList(ctx);
       const historySet = new Set(history.map(h => h.filePath));
@@ -808,6 +809,21 @@ const commands = {
         const inHistory = historySet.has(filePath);
         if (!insideMedia && !inHistory) continue;
         allowed.add(filePath);
+        // Best-effort sync delete with Zagi DB when initiated from the plugin UI
+        if (!skipDbSync && insideMedia && ctx && ctx.zagi && typeof ctx.zagi.call === 'function') {
+          try {
+            const info = await resolveCallParticipants(ctx, filePath);
+            if (info.accountId && info.threadId && info.callId) {
+              const msgRes = await ctx.zagi.call('listMessages', { accountId: info.accountId, threadId: info.threadId, limit: 40 }).catch(() => null);
+              const msgs = Array.isArray(msgRes) ? msgRes : ((msgRes && (msgRes.messages || msgRes.items || msgRes.results)) || []);
+              const matched = msgs.find(m => m && (m.type === 'call.recording' || m.msg_type === 'call.recording' || JSON.stringify(m).includes(info.callId)));
+              const msgId = matched && (matched.msg_id || matched.msgId || matched.id);
+              if (msgId) {
+                await ctx.zagi.call('deleteMessageForMe', { accountId: info.accountId, threadId: info.threadId, msgId }).catch(() => null);
+              }
+            }
+          } catch { /* ignore if permission not granted or already deleted */ }
+        }
         if (insideMedia && fs.existsSync(filePath)) {
           try { fs.unlinkSync(filePath); } catch { /* ignore */ }
         }
