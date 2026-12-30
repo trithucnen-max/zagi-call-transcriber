@@ -848,10 +848,15 @@ const nodes = {
       ctx
     );
     const entry = trRes.entry;
+    let text = entry.transcript;
+    if (cfg && cfg.refine && text) {
+      const refRes = await commands.refineTranscript({ filePath, transcript: text }, ctx);
+      if (refRes.mode === 'ai' && refRes.transcript) text = refRes.transcript;
+    }
     let summary = '';
-    if (cfg && cfg.summarize && entry.transcript) {
+    if (cfg && cfg.summarize && text) {
       const sumRes = await commands.summarize(
-        { filePath, transcript: entry.transcript, customPrompt: cfg.customPrompt },
+        { filePath, transcript: text, customPrompt: cfg.customPrompt },
         ctx
       );
       summary = sumRes.mode === 'ai' ? sumRes.summary : '';
@@ -860,8 +865,9 @@ const nodes = {
       ok: true,
       filePath,
       fileName: entry.fileName,
+      displayName: entry.displayName,
       lang: entry.lang,
-      text: entry.transcript,
+      text,
       segments: entry.segments,
       durationSec: entry.durationSec,
       elapsedSec: entry.elapsedSec,
@@ -870,6 +876,67 @@ const nodes = {
       summary,
     };
   },
+
+  /** Workflow node: call-transcriber.refineTranscript */
+  'call-transcriber.refineTranscript': async (cfg, _run, ctx) => {
+    const transcript = String((cfg && cfg.transcript) || '').trim();
+    if (!transcript) throw new Error('Node Chuẩn hoá bản chép lời thiếu nội dung transcript.');
+    const res = await commands.refineTranscript({
+      filePath: cfg && cfg.filePath,
+      transcript,
+    }, ctx);
+    return {
+      ok: true,
+      transcript: res.mode === 'ai' ? res.transcript : transcript,
+      model: res.model || '',
+      mode: res.mode,
+    };
+  },
+
+  /** Workflow node: call-transcriber.summarizeCall */
+  'call-transcriber.summarizeCall': async (cfg, _run, ctx) => {
+    const transcript = String((cfg && cfg.transcript) || '').trim();
+    if (!transcript) throw new Error('Node Tóm tắt cuộc gọi thiếu nội dung transcript.');
+    const res = await commands.summarize({
+      filePath: cfg && cfg.filePath,
+      transcript,
+      customPrompt: cfg && cfg.customPrompt,
+    }, ctx);
+    const summary = res.mode === 'ai' ? res.summary : '';
+    const dueHit = summary ? extractDueDateFromText(summary) : extractDueDateFromText(transcript);
+    return {
+      ok: true,
+      summary,
+      dueDateMs: dueHit ? dueHit.dueAt : null,
+      dueDateVi: dueHit ? formatDueVi(dueHit.dueAt) : '',
+      model: res.model || '',
+      mode: res.mode,
+    };
+  },
+
+  /** Workflow node: call-transcriber.extractTasks */
+  'call-transcriber.extractTasks': async (cfg, _run, ctx) => {
+    const res = await commands.extractMultiTasks({
+      summary: cfg && cfg.summary,
+      transcript: cfg && cfg.transcript,
+      fileName: cfg && cfg.fileName,
+    }, ctx);
+    const tasks = res.items || [];
+    return { ok: true, tasks, count: tasks.length };
+  },
+};
+
+/** Public REST API routes mounted at /api/v1/plugins/io.github.trithucnen-max.call-transcriber/* */
+const routes = {
+  'GET /status': async (_req, ctx) => commands.status({}, ctx),
+  'GET /recordings': async (req, ctx) => commands.listRecordings({
+    accountId: req && req.query && req.query.accountId,
+    includeVoices: req && req.query && String(req.query.includeVoices) === 'true',
+  }, ctx),
+  'POST /transcribe': async (req, ctx) => commands.transcribe((req && req.body) || {}, ctx),
+  'POST /refine': async (req, ctx) => commands.refineTranscript((req && req.body) || {}, ctx),
+  'POST /summarize': async (req, ctx) => commands.summarize((req && req.body) || {}, ctx),
+  'POST /extract-tasks': async (req, ctx) => commands.extractMultiTasks((req && req.body) || {}, ctx),
 };
 
 module.exports = {
@@ -892,4 +959,5 @@ module.exports = {
   },
   commands,
   nodes,
+  routes,
 };

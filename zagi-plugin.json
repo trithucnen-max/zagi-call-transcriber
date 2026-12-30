@@ -1,7 +1,7 @@
 {
   "id": "io.github.trithucnen-max.call-transcriber",
   "name": "Zagi Call Transcriber (tinyasr)",
-  "version": "1.7.2",
+  "version": "1.8.0",
   "apiVersion": 1,
   "minZagiVersion": "4.0.0",
   "description": "Chuyển file ghi âm cuộc gọi & tin nhắn thoại trong Zagi thành văn bản hoàn toàn cục bộ bằng tinyasr (Tiếng Việt ~39 MB, 0 token), tổng hợp AI, lưu Ghi chú CRM, tạo Task ERP và cung cấp node Workflow audioToText.",
@@ -51,7 +51,7 @@
         "type": "call-transcriber.audioToText",
         "label": "Chép lời ghi âm (tinyasr)",
         "group": "Call Transcriber",
-        "description": "Chuyển file âm thanh (.webm/.wav/.m4a/.mp3/.ogg) thành văn bản cục bộ 0 token, tuỳ chọn tóm tắt AI.",
+        "description": "Chuyển file âm thanh (.webm/.wav/.m4a/.mp3/.ogg) thành văn bản cục bộ 0 token, tuỳ chọn chuẩn hoá & tóm tắt.",
         "configSchema": {
           "type": "object",
           "properties": {
@@ -67,9 +67,14 @@
               "default": "vi",
               "enum": ["vi", "en"]
             },
+            "refine": {
+              "type": "boolean",
+              "title": "Chuẩn hoá chính tả & từ tiếng Anh sau khi chép lời",
+              "default": false
+            },
             "summarize": {
               "type": "boolean",
-              "title": "Tóm tắt bằng AI sau khi chép lời",
+              "title": "Tóm tắt 5–6 câu sau khi chép lời",
               "default": false
             },
             "customPrompt": {
@@ -79,8 +84,123 @@
               "x-template": true
             }
           }
-        }
+        },
+        "outputs": [
+          { "name": "text", "label": "Nội dung chép lời" },
+          { "name": "displayName", "label": "Tên file chuẩn (Ten_zalo_Ngay)" },
+          { "name": "summary", "label": "Tóm tắt cuộc gọi" },
+          { "name": "durationSec", "label": "Thời lượng (giây)" },
+          { "name": "elapsedSec", "label": "Thời gian xử lý (giây)" },
+          { "name": "realtimeFactor", "label": "Tốc độ (× realtime)" },
+          { "name": "transcriptTokens", "label": "Số token ước tính" },
+          { "name": "segments", "label": "Các đoạn kèm mốc [mm:ss]" }
+        ]
+      },
+      {
+        "type": "call-transcriber.refineTranscript",
+        "label": "Chuẩn hoá bản chép lời (AI)",
+        "group": "Call Transcriber",
+        "description": "Sửa lỗi nhận dạng giọng nói, từ lặp, dấu câu và thuật ngữ tiếng Anh, giữ nguyên mốc [mm:ss] và tên 2 người nói.",
+        "configSchema": {
+          "type": "object",
+          "properties": {
+            "transcript": {
+              "type": "string",
+              "title": "Văn bản chép lời cần chuẩn hoá",
+              "default": "{{ $node.text }}",
+              "x-template": true
+            },
+            "filePath": {
+              "type": "string",
+              "title": "Đường dẫn file ghi âm (tuỳ chọn)",
+              "default": "",
+              "x-template": true
+            }
+          }
+        },
+        "outputs": [
+          { "name": "transcript", "label": "Bản chép lời đã chuẩn hoá" },
+          { "name": "model", "label": "AI đã sử dụng" },
+          { "name": "mode", "label": "Chế độ (ai | prompt_only)" }
+        ]
+      },
+      {
+        "type": "call-transcriber.summarizeCall",
+        "label": "Tóm tắt cuộc gọi (5–6 câu)",
+        "group": "Call Transcriber",
+        "description": "Tóm tắt cuộc gọi thành 5–6 câu súc tích + mục Nhiệm vụ tiếp theo + tự trích hạn xử lý (Unix ms).",
+        "configSchema": {
+          "type": "object",
+          "properties": {
+            "transcript": {
+              "type": "string",
+              "title": "Nội dung chép lời",
+              "default": "{{ $node.text }}",
+              "x-template": true
+            },
+            "filePath": {
+              "type": "string",
+              "title": "Đường dẫn file ghi âm (tuỳ chọn)",
+              "default": "",
+              "x-template": true
+            },
+            "customPrompt": {
+              "type": "string",
+              "title": "Yêu cầu bổ sung (tuỳ chọn)",
+              "default": "",
+              "x-template": true
+            }
+          }
+        },
+        "outputs": [
+          { "name": "summary", "label": "Bản tóm tắt 5–6 câu" },
+          { "name": "dueDateMs", "label": "Hạn xử lý (Unix ms)" },
+          { "name": "dueDateVi", "label": "Hạn xử lý (hiển thị VN)" },
+          { "name": "model", "label": "AI đã sử dụng" },
+          { "name": "mode", "label": "Chế độ (ai | prompt_only)" }
+        ]
+      },
+      {
+        "type": "call-transcriber.extractTasks",
+        "label": "Tách đầu việc ERP từ cuộc gọi",
+        "group": "Call Transcriber",
+        "description": "Trích danh sách các đầu việc cụ thể kèm độ ưu tiên và hạn xử lý (Unix ms) từ bản tóm tắt hoặc transcript.",
+        "configSchema": {
+          "type": "object",
+          "properties": {
+            "summary": {
+              "type": "string",
+              "title": "Bản tóm tắt cuộc gọi",
+              "default": "{{ $node.summary }}",
+              "x-template": true
+            },
+            "transcript": {
+              "type": "string",
+              "title": "Văn bản chép lời (dự phòng)",
+              "default": "{{ $node.text }}",
+              "x-template": true
+            },
+            "fileName": {
+              "type": "string",
+              "title": "Tên cuộc gọi",
+              "default": "{{ $node.displayName }}",
+              "x-template": true
+            }
+          }
+        },
+        "outputs": [
+          { "name": "tasks", "label": "Danh sách đầu việc (mảng)" },
+          { "name": "count", "label": "Số đầu việc" }
+        ]
       }
+    ],
+    "routes": [
+      { "method": "GET",  "path": "/status",        "scope": "any" },
+      { "method": "GET",  "path": "/recordings",    "scope": "media:read" },
+      { "method": "POST", "path": "/transcribe",    "scope": "media:read" },
+      { "method": "POST", "path": "/refine",        "scope": "media:read" },
+      { "method": "POST", "path": "/summarize",     "scope": "media:read" },
+      { "method": "POST", "path": "/extract-tasks", "scope": "erp:read" }
     ],
     "settings": {
       "schema": {

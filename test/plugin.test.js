@@ -47,9 +47,18 @@ describe('zagi-plugin.json manifest contract', () => {
     for (const reqPerm of ['crm:write', 'erp:read', 'erp:write', 'workflow:nodes', 'ui:pages', 'ui:chat-panel']) {
       assert.equal(manifest.permissions.includes(reqPerm), true);
     }
-    const node = manifest.contributes.workflowNodes[0];
-    assert.ok(node.type.startsWith(`${shortName}.`));
-    assert.equal(typeof plugin.nodes[node.type], 'function');
+    const workflowNodes = manifest.contributes.workflowNodes || [];
+    assert.ok(workflowNodes.length >= 4);
+    for (const node of workflowNodes) {
+      assert.ok(node.type.startsWith(`${shortName}.`));
+      assert.equal(typeof plugin.nodes[node.type], 'function');
+      assert.ok(Array.isArray(node.outputs) && node.outputs.length > 0);
+    }
+    const routes = manifest.contributes.routes || [];
+    assert.ok(routes.length >= 6);
+    for (const r of routes) {
+      assert.equal(typeof plugin.routes[`${r.method} ${r.path}`], 'function');
+    }
   });
 });
 
