@@ -1,7 +1,7 @@
 {
   "id": "io.github.trithucnen-max.call-transcriber",
   "name": "Zagi Call Transcriber (tinyasr)",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "apiVersion": 1,
   "minZagiVersion": "4.0.0",
   "description": "Chuyển file ghi âm cuộc gọi & tin nhắn thoại trong Zagi thành văn bản hoàn toàn cục bộ bằng tinyasr (Tiếng Việt ~39 MB, 0 token), tổng hợp AI, lưu Ghi chú CRM, tạo Task ERP và cung cấp node Workflow audioToText.",
@@ -20,6 +20,7 @@
     "crm:write",
     "erp:read",
     "erp:write",
+    "events:subscribe",
     "workflow:nodes"
   ],
   "accounts": "all",
