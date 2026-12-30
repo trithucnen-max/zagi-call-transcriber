@@ -401,7 +401,10 @@ window.zagi.ready(() => {
         state.summaryText = res.promptText;
         $('summaryBox').className = 'text-box md-box';
         $('summaryBox').textContent = res.promptText;
-        $('actionMsg').textContent = '💡 Chưa có AI cục bộ/API Key — đã tạo & copy sẵn prompt bên dưới!';
+        const errHint = Array.isArray(res.errors) && res.errors.length ? ` (${res.errors[0].slice(0, 140)})` : '';
+        $('actionMsg').textContent = errHint
+          ? `⚠️ AI cục bộ gặp lỗi${errHint} — đã tạo & copy sẵn prompt bên dưới!`
+          : '💡 Chưa có AI cục bộ/API Key — đã tạo & copy sẵn prompt bên dưới!';
         try { await copySafe(res.promptText); } catch { /* ignore */ }
       } else {
         state.summaryText = res.summary;

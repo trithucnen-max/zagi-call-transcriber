@@ -80,10 +80,8 @@ function runAgyPrompt(promptText, opts = {}) {
   const bin = opts.bin || findAgy();
   if (!bin) throw new Error('Không tìm thấy Google Antigravity CLI (agy).');
   const spawnSync = opts.spawnSync || childProcess.spawnSync;
-  const inputLine = `${JSON.stringify({ type: 'user', message: { role: 'user', content: promptText } })}\n`;
-  const args = ['-p=', '--input-format', 'stream-json', '--output-format', 'stream-json', '--no-server', '--disable-slash-commands'];
+  const args = [`-p=${String(promptText || '')}`, '--output-format', 'stream-json', '--no-server', '--disable-slash-commands'];
   const res = spawnSync(bin, args, {
-    input: inputLine,
     encoding: 'utf8',
     windowsHide: true,
     timeout: opts.timeoutMs || 90_000,
