@@ -52,6 +52,7 @@ const MAX_BATCH_FILES = 10;
 const historyQueue = createWriteQueue();
 
 async function getHistoryList(ctx) {
+  if (!ctx || !ctx.zagi || !ctx.zagi.storage || typeof ctx.zagi.storage.get !== 'function') return [];
   const history = await ctx.zagi.storage.get('history');
   return Array.isArray(history) ? history : [];
 }
