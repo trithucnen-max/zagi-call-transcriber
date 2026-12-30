@@ -127,10 +127,10 @@ function escapeHtml(s) {
 function highlightTaskHtml(raw) {
   const esc = escapeHtml(raw);
   return esc
-    .replace(/(\b0\d{8,10}\b|\b\+84\d{8,10}\b)/g, '<span style="background-color:#dbeafe;color:#1e40af">$1</span>')
-    .replace(/(\b\d{1,3}(?:[.,]\d{3})+(?:\s*(?:đ|vnd|vnđ|k|triệu|tr))?|\b\d+(?:[.,]\d+)?\s*(?:triệu|tr|nghìn|ngàn|đ|vnđ|vnd)\b)/gi, '<span style="background-color:#fef3c7;color:#92400e"><strong>$1</strong></span>')
-    .replace(/\b(gấp|khẩn|huỷ|hủy|khiếu nại|bảo hành|hoàn tiền|trả hàng)\b/gi, '<span style="background-color:#fee2e2;color:#991b1b"><strong>$1</strong></span>')
-    .replace(/\b(chốt đơn|đặt hàng|báo giá|hợp đồng|chuyển khoản|thanh toán|lịch hẹn)\b/gi, '<span style="background-color:#dcfce7;color:#166534"><strong>$1</strong></span>');
+    .replace(/(^|[^\p{L}\p{N}])(0\d{8,10}|\+84\d{8,10})(?=$|[^\p{L}\p{N}])/gu, '$1<span style="background-color:#dbeafe;color:#1e40af">$2</span>')
+    .replace(/(^|[^\p{L}\p{N}])(\d{1,3}(?:[.,]\d{3})+(?:\s*(?:đ|vnd|vnđ|k|triệu|tr))?|\d+(?:[.,]\d+)?\s*(?:triệu|tr|nghìn|ngàn|đ|vnđ|vnd))(?=$|[^\p{L}\p{N}])/giu, '$1<span style="background-color:#fef3c7;color:#92400e"><strong>$2</strong></span>')
+    .replace(/(^|[^\p{L}\p{N}])(gấp|khẩn|huỷ|hủy|khiếu nại|bảo hành|hoàn tiền|trả hàng)(?=$|[^\p{L}\p{N}])/giu, '$1<span style="background-color:#fee2e2;color:#991b1b"><strong>$2</strong></span>')
+    .replace(/(^|[^\p{L}\p{N}])(chốt đơn|đặt hàng|báo giá|hợp đồng|chuyển khoản|thanh toán|lịch hẹn)(?=$|[^\p{L}\p{N}])/giu, '$1<span style="background-color:#dcfce7;color:#166534"><strong>$2</strong></span>');
 }
 
 function parseSummarySections(cleanSummary) {

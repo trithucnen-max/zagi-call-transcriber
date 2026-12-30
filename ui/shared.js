@@ -61,10 +61,10 @@
   function highlightTranscriptHtml(text) {
     const esc = escapeHtml(text);
     return esc
-      .replace(/(\b0\d{8,10}\b|\b\+84\d{8,10}\b)/g, '<mark class="kw-phone">$1</mark>')
-      .replace(/(\b\d{1,3}(?:[.,]\d{3})+(?:\s*(?:đ|vnd|vnđ|k|triệu|tr))?|\b\d+(?:[.,]\d+)?\s*(?:triệu|tr|nghìn|ngàn|đ|vnđ|vnd)\b)/gi, '<mark class="kw-money">$1</mark>')
-      .replace(/\b(gấp|khẩn|huỷ|hủy|khiếu nại|bảo hành|hoàn tiền|trả hàng)\b/gi, '<mark class="kw-urgent">$1</mark>')
-      .replace(/\b(chốt đơn|đặt hàng|báo giá|hợp đồng|chuyển khoản|thanh toán|lịch hẹn)\b/gi, '<mark class="kw-deal">$1</mark>');
+      .replace(/(^|[^\p{L}\p{N}])(0\d{8,10}|\+84\d{8,10})(?=$|[^\p{L}\p{N}])/gu, '$1<mark class="kw-phone">$2</mark>')
+      .replace(/(^|[^\p{L}\p{N}])(\d{1,3}(?:[.,]\d{3})+(?:\s*(?:đ|vnd|vnđ|k|triệu|tr))?|\d+(?:[.,]\d+)?\s*(?:triệu|tr|nghìn|ngàn|đ|vnđ|vnd))(?=$|[^\p{L}\p{N}])/giu, '$1<mark class="kw-money">$2</mark>')
+      .replace(/(^|[^\p{L}\p{N}])(gấp|khẩn|huỷ|hủy|khiếu nại|bảo hành|hoàn tiền|trả hàng)(?=$|[^\p{L}\p{N}])/giu, '$1<mark class="kw-urgent">$2</mark>')
+      .replace(/(^|[^\p{L}\p{N}])(chốt đơn|đặt hàng|báo giá|hợp đồng|chuyển khoản|thanh toán|lịch hẹn)(?=$|[^\p{L}\p{N}])/giu, '$1<mark class="kw-deal">$2</mark>');
   }
 
   async function copySafe(text) {
