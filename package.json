@@ -1,6 +1,6 @@
 {
   "name": "zagi-call-transcriber",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "description": "Zagi 4 plugin: local call recording & voice transcription powered by tinyasr + token-saving AI summary, CRM notes, ERP tasks & workflow node.",
   "license": "MIT",

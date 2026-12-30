@@ -114,7 +114,8 @@ const commands = {
   async downloadModels(_params, ctx) {
     const dir = resolveModelsDir(ctx);
     fs.mkdirSync(dir, { recursive: true });
-    const fetchFn = (ctx.zagi && ctx.zagi.http && ctx.zagi.http.fetch) ? ctx.zagi.http.fetch.bind(ctx.zagi.http) : globalThis.fetch;
+    // Use native Node fetch (not ctx.zagi.http.fetch, which caps responses at 5 MB and returns { status, base64 }).
+    const fetchFn = globalThis.fetch;
     const results = [];
     for (const [name, urls] of Object.entries(MODEL_URLS)) {
       const dest = path.join(dir, name);

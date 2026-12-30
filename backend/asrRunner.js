@@ -201,13 +201,23 @@ function runTinyAsr({ wavPath, asrPath, vadPath, paraPath, lang, threads }) {
   return parsed;
 }
 
-async function downloadAndGunzip(urls, destPath, fetchFn) {
+async function downloadAndGunzip(urls, destPath, fetchFn = globalThis.fetch) {
   let lastErr;
   for (const url of urls) {
     try {
-      const res = await fetchFn(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const gzBuf = Buffer.from(await res.arrayBuffer());
+      const res = await fetchFn(url, { redirect: 'follow' });
+      const status = typeof res.status === 'number' ? res.status : (res.ok ? 200 : 0);
+      const isOk = typeof res.ok === 'boolean' ? res.ok : (status >= 200 && status < 300);
+      if (!isOk) throw new Error(`HTTP ${status || 'unknown'}`);
+      if (res.truncated) throw new Error('Phản hồi bị cắt do vượt giới hạn kích thước.');
+      let gzBuf;
+      if (typeof res.arrayBuffer === 'function') {
+        gzBuf = Buffer.from(await res.arrayBuffer());
+      } else if (typeof res.base64 === 'string') {
+        gzBuf = Buffer.from(res.base64, 'base64');
+      } else {
+        throw new Error('Không đọc được dữ liệu nhị phân từ phản hồi.');
+      }
       const rawBuf = zlib.gunzipSync(gzBuf);
       fs.mkdirSync(path.dirname(destPath), { recursive: true });
       const tmp = `${destPath}.tmp`;
