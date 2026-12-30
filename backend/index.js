@@ -791,6 +791,33 @@ const commands = {
     });
     return { ok: true, history };
   },
+
+  async deleteRecordings(params, ctx) {
+    const rawPaths = Array.isArray(params && params.filePaths) ? params.filePaths : [];
+    const targets = [...new Set(rawPaths.map(p => String(p || '').trim()).filter(Boolean))];
+    if (!targets.length) throw new Error('Chưa chọn file ghi âm nào để xoá.');
+    const mediaRoot = defaultZagiMediaRoot();
+    let deletedCount = 0;
+    let remainingHistory = [];
+    await historyQueue(async () => {
+      const history = await getHistoryList(ctx);
+      const historySet = new Set(history.map(h => h.filePath));
+      const allowed = new Set();
+      for (const filePath of targets) {
+        const insideMedia = isPathInsideDir(filePath, mediaRoot);
+        const inHistory = historySet.has(filePath);
+        if (!insideMedia && !inHistory) continue;
+        allowed.add(filePath);
+        if (insideMedia && fs.existsSync(filePath)) {
+          try { fs.unlinkSync(filePath); } catch { /* ignore */ }
+        }
+        deletedCount += 1;
+      }
+      remainingHistory = history.filter(h => !allowed.has(h.filePath));
+      await ctx.zagi.storage.set('history', remainingHistory);
+    });
+    return { ok: true, deletedCount, history: remainingHistory };
+  },
 };
 
 const nodes = {

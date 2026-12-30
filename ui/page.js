@@ -15,6 +15,7 @@ const state = {
   searchQuery: '',
   multiTasks: [],
   loadedAudioPath: '',
+  checkedPaths: new Set(),
 };
 
 function filteredItems() {
@@ -31,10 +32,48 @@ function filteredItems() {
   });
 }
 
+function updateBulkDeleteUi(visibleList) {
+  const count = state.checkedPaths.size;
+  const delBtn = $('deleteSelectedBtn');
+  delBtn.disabled = count === 0;
+  delBtn.textContent = count > 0 ? `🗑️ Xoá đã chọn (${count})` : '🗑️ Xoá đã chọn';
+  const selectAll = $('selectAllCheck');
+  const allVisibleChecked = visibleList.length > 0 && visibleList.every(it => state.checkedPaths.has(it.path));
+  selectAll.checked = allVisibleChecked;
+}
+
+async function deleteFiles(paths) {
+  const list = (paths || []).filter(Boolean);
+  if (!list.length) return;
+  const ok = window.confirm(`Xoá ${list.length} file ghi âm cùng toàn bộ bản chép lời & tóm tắt liên quan?`);
+  if (!ok) return;
+  try {
+    const r = await window.zagi.backend.call('deleteRecordings', { filePaths: list });
+    for (const p of list) {
+      state.checkedPaths.delete(p);
+      if (state.selectedPath === p) {
+        state.selectedPath = '';
+        state.currentEntry = null;
+        state.summaryText = '';
+        state.loadedAudioPath = '';
+        $('audioPlayer').style.display = 'none';
+        $('audioPlayer').removeAttribute('src');
+        $('selectedTitle').textContent = 'Chọn một file ghi âm bên trái hoặc dán đường dẫn';
+        renderEntry(null);
+      }
+    }
+    $('actionMsg').textContent = `🗑️ Đã xoá ${r.deletedCount || list.length} file ghi âm và dữ liệu chép lời/tóm tắt.`;
+    await refreshAll();
+  } catch (err) {
+    $('actionMsg').textContent = `❌ ${err.message || err}`;
+  }
+}
+
 function renderList() {
   const box = $('recordingList');
   const list = filteredItems();
   $('countLabel').textContent = `${list.length}/${state.items.length} file`;
+  updateBulkDeleteUi(list);
   if (!list.length) {
     box.innerHTML = '<div class="muted" style="padding:12px">Không có file ghi âm khớp bộ lọc.</div>';
     return;
@@ -43,6 +82,18 @@ function renderList() {
   for (const it of list) {
     const el = document.createElement('div');
     el.className = 'item' + (state.selectedPath === it.path ? ' active' : '');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.className = 'item-check';
+    cb.checked = state.checkedPaths.has(it.path);
+    cb.onclick = (e) => {
+      e.stopPropagation();
+      if (cb.checked) state.checkedPaths.add(it.path);
+      else state.checkedPaths.delete(it.path);
+      updateBulkDeleteUi(list);
+    };
+    const body = document.createElement('div');
+    body.className = 'item-body';
     const tag = it.kind === 'call' ? '📞 Cuộc gọi' : '🎤 Voice';
     const done = it.hasSummary ? '· ✅ Đã tóm tắt' : it.hasTranscript ? '· 📝 Đã chép lời' : '';
     const nameEl = document.createElement('div');
@@ -51,7 +102,17 @@ function renderList() {
     const metaEl = document.createElement('div');
     metaEl.className = 'item-meta';
     metaEl.textContent = `${tag}  ${it.sizeMB} MB  ${fmtDate(it.mtimeMs)} ${done}`;
-    el.append(nameEl, metaEl);
+    body.append(nameEl, metaEl);
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'item-del';
+    del.title = 'Xoá file ghi âm & bản chép lời/tóm tắt';
+    del.textContent = '🗑️';
+    del.onclick = (e) => {
+      e.stopPropagation();
+      void deleteFiles([it.path]);
+    };
+    el.append(cb, body, del);
     el.onclick = () => selectFile(it.path, it.displayName || it.name, it.savedRightLabel, it.savedLeftLabel);
     box.appendChild(el);
   }
@@ -198,8 +259,7 @@ function renderEntry(entry) {
   $('createTaskBtn').disabled = !hasTr;
   $('toggleTaskPanelBtn').disabled = !hasTr;
   $('copyTranscriptBtn').disabled = !hasTr;
-  $('copyMdBtn').disabled = !hasTr;
-  $('copySrtBtn').disabled = !(entry && Array.isArray(entry.segments) && entry.segments.length > 0);
+  $('copySummaryBtn').disabled = !state.summaryText;
   $('renameSpeakersBtn').disabled = !(entry && entry.stereo);
   if (entry && entry.leftLabel && entry.leftLabel !== 'Tôi (Mic)') $('leftLabelInput').value = entry.leftLabel;
   if (entry && entry.rightLabel && entry.rightLabel !== 'Khách hàng') $('rightLabelInput').value = entry.rightLabel;
@@ -347,6 +407,13 @@ window.zagi.ready(() => {
   $('taskDueInput').onchange = () => {
     if (state.selectedPath) state.dueTouchedFor = state.selectedPath;
   };
+  $('selectAllCheck').onchange = (e) => {
+    const list = filteredItems();
+    if (e.target.checked) list.forEach(it => state.checkedPaths.add(it.path));
+    else list.forEach(it => state.checkedPaths.delete(it.path));
+    renderList();
+  };
+  $('deleteSelectedBtn').onclick = () => void deleteFiles(Array.from(state.checkedPaths));
   $('batchBtn').onclick = async () => {
     $('batchBtn').disabled = true;
     $('actionMsg').textContent = '⏳ Đang chép lời hàng loạt (tối đa 10 file chưa xử lý)…';
@@ -455,6 +522,7 @@ window.zagi.ready(() => {
         try { await copySafe(res.promptText); } catch { /* ignore */ }
       } else {
         state.summaryText = res.summary;
+        $('copySummaryBtn').disabled = !res.summary;
         renderSummary(res.summary);
         $('actionMsg').textContent = `✅ Đã tóm tắt bằng ${res.model} (~${res.savedTextTokens} token text đầu vào)!`;
         await autoFillDueDate(state.currentEntry, res.summary);
@@ -555,29 +623,18 @@ window.zagi.ready(() => {
     if (!state.currentEntry) return;
     try {
       await copySafe(state.currentEntry.transcript || '');
-      $('actionMsg').textContent = '📋 Đã copy văn bản chép lời!';
+      $('actionMsg').textContent = '📋 Đã copy nhanh nội dung chép lời!';
     } catch (err) {
       $('actionMsg').textContent = `❌ Không copy được: ${err.message || err}`;
     }
   };
-  $('copyMdBtn').onclick = async () => {
-    if (!state.currentEntry) return;
-    const md = `# ${state.currentEntry.displayName || state.currentEntry.fileName}\n\n## Transcript (tinyasr)\n${state.currentEntry.transcript}\n\n## Tổng hợp AI\n${state.summaryText || '_Chưa tổng hợp_'}\n`;
+  $('copySummaryBtn').onclick = async () => {
+    if (!state.summaryText) return;
     try {
-      await copySafe(md);
-      $('actionMsg').textContent = '📋 Đã copy báo cáo Markdown!';
+      await copySafe(state.summaryText);
+      $('actionMsg').textContent = '📋 Đã copy nhanh nội dung tóm tắt!';
     } catch (err) {
       $('actionMsg').textContent = `❌ Không copy được: ${err.message || err}`;
-    }
-  };
-  $('copySrtBtn').onclick = async () => {
-    if (!state.currentEntry) return;
-    try {
-      const r = await window.zagi.backend.call('exportSrt', { filePath: state.selectedPath, segments: state.currentEntry.segments });
-      await copySafe(r.srt);
-      $('actionMsg').textContent = '📋 Đã copy phụ đề .SRT chuẩn mốc thời gian!';
-    } catch (err) {
-      $('actionMsg').textContent = `❌ ${err.message || err}`;
     }
   };
 });
