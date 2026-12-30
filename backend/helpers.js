@@ -9,12 +9,12 @@ const MAX_TASK_TITLE_CHARS = 180;
 const DEFAULT_SUMMARY_SYSTEM = [
   'Bạn là trợ lý tổng hợp nội dung cuộc gọi cho doanh nghiệp Việt Nam.',
   'Chỉ dựa trên văn bản chép lời (transcript) do người dùng cung cấp — không bịa thêm thông tin.',
-  'Trả lời bằng tiếng Việt ngắn gọn, rõ ràng theo đúng 5 mục:',
-  '1. **Tóm tắt chính** (3–5 gạch đầu dòng)',
-  '2. **Nhu cầu / Vấn đề của khách**',
-  '3. **Cam kết & Việc cần làm** (nếu có người phụ trách thì ghi rõ)',
-  '4. **Mốc thời gian / Lịch hẹn được nhắc tới**',
-  '5. **Đánh giá & Gợi ý phản hồi tiếp theo**',
+  'Không dùng ký hiệu markdown ** hoặc #.',
+  'Trả lời ngắn gọn bằng tiếng Việt theo đúng 3 phần:',
+  'Tóm tắt: Viết ngắn gọn 5–6 câu súc tích nêu rõ ai gọi, nội dung chính, vấn đề/nhu cầu và kết luận cuộc gọi.',
+  'Nhiệm vụ tiếp theo:',
+  '- Ghi 1–3 đầu việc cụ thể, bắt đầu bằng động từ, ghi rõ người phụ trách và mốc thời gian nếu có.',
+  'Mốc thời gian: Ghi mốc giờ/ngày hẹn cụ thể được nhắc tới (hoặc ghi "Không có").',
 ].join('\n');
 
 function fileIdOf(filePath) {
@@ -51,19 +51,57 @@ function formatCrmNoteContent({ fileName, transcript, summary, durationSec }) {
   return `${full.slice(0, MAX_CRM_NOTE_CHARS - 20).trimEnd()}\n\n…(đã rút gọn)`;
 }
 
-function extractTaskDraft({ title, fileName, transcript, summary, defaultProjectId, priority, dueDate, nowMs }) {
-  const cleanSummary = String(summary || '').trim();
+const GENERIC_HEADING_RE = /^(?:t[oó]m\s*t[aắ]t(?:\s*ch[ií]nh)?|nhu\s*c[aầ]u|v[aấ]n\s*[dđ][eề]|cam\s*k[eế]t|vi[eệ]c\s*c[aầ]n\s*l[aà]m|nhi[eệ]m\s*v[uụ](?:\s*ti[eế]p\s*theo)?|m[oố]c\s*th[oờ]i\s*gian|l[iị]ch\s*h[eẹ]n|[dđ][aá]nh\s*gi[aá]|g[oợ]i\s*[yý]|t[oổ]ng\s*h[oợ]p)\s*:?$/i;
+
+function stripMdNoise(s) {
+  return String(s || '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^#+\s*/gm, '')
+    .replace(/[*_]/g, '')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+}
+
+function toFileUrl(filePath) {
+  const p = String(filePath || '').trim();
+  if (!p) return '';
+  if (/^file:\/\//i.test(p)) return p;
+  const norm = p.replace(/\\/g, '/');
+  return norm.startsWith('/') ? `file://${encodeURI(norm)}` : `file:///${encodeURI(norm)}`;
+}
+
+function extractTaskDraft({ title, fileName, filePath, durationSec, transcript, summary, defaultProjectId, priority, dueDate, nowMs }) {
+  const cleanSummary = stripMdNoise(summary);
   const cleanTranscript = String(transcript || '').trim();
   const explicitTitle = String(title || '').trim();
-  const fallbackTitle = cleanSummary
-    ? cleanSummary.split('\n').map(l => l.replace(/^[\d.*#\-\s]+/, '').replace(/[*_`\s]+$/, '').trim()).find(Boolean)
-    : `Xử lý sau cuộc gọi: ${fileName || 'audio'}`;
-  const finalTitle = (explicitTitle || fallbackTitle || `Xử lý sau cuộc gọi: ${fileName || 'audio'}`).slice(0, MAX_TASK_TITLE_CHARS);
+  const actionItems = extractActionItems({ summary, transcript: cleanTranscript, fileName, nowMs });
+  const firstAction = actionItems.find(it => it && it.title && !GENERIC_HEADING_RE.test(it.title) && !/^Xử lý sau cuộc gọi:/i.test(it.title));
+
+  let derivedTitle = '';
+  if (firstAction) {
+    derivedTitle = firstAction.title;
+  } else if (cleanSummary) {
+    const line = cleanSummary.split(/\r?\n/)
+      .map(l => l.replace(/^[\d.*#\-\s•]+/, '').replace(/[:\s]+$/, '').trim())
+      .find(l => l.length >= 6 && !GENERIC_HEADING_RE.test(l));
+    derivedTitle = line || '';
+  }
+  const finalTitle = (explicitTitle || derivedTitle || `Xử lý sau cuộc gọi: ${fileName || 'audio'}`).slice(0, MAX_TASK_TITLE_CHARS);
 
   const descParts = [];
-  if (fileName) descParts.push(`Nguồn ghi âm: ${fileName}`);
-  if (cleanSummary) descParts.push(`Tổng hợp AI:\n${cleanSummary}`);
-  if (cleanTranscript) descParts.push(`Transcript (tinyasr):\n${cleanTranscript}`);
+  if (cleanSummary) {
+    const header = `Tổng hợp cuộc gọi${fileName ? ` (${fileName}${durationSec ? ` · ${durationSec}s` : ''})` : ''}:`;
+    descParts.push(`${header}\n${cleanSummary}`);
+  } else if (cleanTranscript) {
+    const preview = cleanTranscript.length > 400 ? `${cleanTranscript.slice(0, 400).trimEnd()}…` : cleanTranscript;
+    descParts.push(`Trích đoạn cuộc gọi${fileName ? ` (${fileName})` : ''}:\n${preview}`);
+  }
+  const fileUrl = toFileUrl(filePath);
+  if (fileUrl) descParts.push(`File ghi âm: ${fileUrl}`);
+  if (fileName || filePath) {
+    descParts.push(`Full chép lời: Mở Zagi → Công cụ → Zagi Call Transcriber → ${fileName || filePath}`);
+  }
 
   const normalizedPriority = priority === 'medium' ? 'normal' : priority;
   const payload = {
@@ -193,17 +231,15 @@ function extractActionItems({ summary, transcript, fileName, nowMs }) {
   const cleanTranscript = String(transcript || '').trim();
   const items = [];
   if (cleanSummary) {
+    const secNew = /(?:^|\n)\s*nhi[eệ]m\s*v[uụ]\s*ti[eế]p\s*theo\s*:?\s*\n([\s\S]*?)(?=\n\s*(?:m[oố]c\s*th[oờ]i\s*gian|t[oó]m\s*t[aắ]t|#)|$)/i.exec(cleanSummary);
     const sec3 = /(?:^|\n)\s*3\.\s*\*?\*?[^\n]*(?:cam k[eế]t|vi[eệ]c c[aầ]n l[aà]m)[^\n]*\n([\s\S]*?)(?=\n\s*4\.|\n\s*#|$)/i.exec(cleanSummary);
-    const body = sec3 && sec3[1] ? sec3[1] : '';
+    const body = (secNew && secNew[1]) || (sec3 && sec3[1]) || '';
     const lines = body.split(/\r?\n/);
     for (const line of lines) {
-      const cleaned = line
-        .replace(/^\s*(?:[-*•+]|\d+[.)])\s*/, '')
-        .replace(/\[[ xX]\]\s*/, '')
-        .replace(/\*\*/g, '')
-        .replace(/[*_`]+$/g, '')
-        .trim();
-      if (!cleaned || cleaned.length < 5) continue;
+      const cleaned = stripMdNoise(
+        line.replace(/^\s*(?:[-*•+]|\d+[.)])\s*/, '').replace(/\[[ xX]\]\s*/, '')
+      );
+      if (!cleaned || cleaned.length < 5 || GENERIC_HEADING_RE.test(cleaned)) continue;
       if (/^(?:không|chưa)\s+(?:có|đề cập|rõ)\b/i.test(cleaned)) continue;
       const hit = extractDueDateFromText(cleaned, nowMs);
       const ascii = stripAccents(cleaned);
@@ -219,13 +255,16 @@ function extractActionItems({ summary, transcript, fileName, nowMs }) {
     }
   }
   if (!items.length) {
-    const fallback = extractTaskDraft({ fileName, transcript: cleanTranscript, summary: cleanSummary, nowMs });
+    const fallbackTitle = cleanSummary
+      ? cleanSummary.split(/\r?\n/).map(l => stripMdNoise(l.replace(/^[\d.*#\-\s•]+/, ''))).find(l => l.length >= 6 && !GENERIC_HEADING_RE.test(l))
+      : '';
+    const autoDue = extractDueDateFromText(cleanSummary || cleanTranscript, nowMs);
     items.push({
-      title: fallback.title,
-      priority: fallback.priority,
-      dueDateMs: fallback.due_date || null,
-      dueDateLocal: fallback.due_date ? toDatetimeLocalValue(fallback.due_date) : '',
-      dueDateVi: fallback.due_date ? formatDueVi(fallback.due_date) : '',
+      title: (fallbackTitle || `Xử lý sau cuộc gọi: ${fileName || 'audio'}`).slice(0, MAX_TASK_TITLE_CHARS),
+      priority: 'normal',
+      dueDateMs: autoDue ? autoDue.dueAt : null,
+      dueDateLocal: autoDue ? toDatetimeLocalValue(autoDue.dueAt) : '',
+      dueDateVi: autoDue ? formatDueVi(autoDue.dueAt) : '',
     });
   }
   return items.slice(0, 8);

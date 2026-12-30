@@ -634,9 +634,21 @@ const commands = {
 
   async createErpTask(params, ctx) {
     const settings = ctx.settings || {};
+    let filePath = String((params && params.filePath) || '').trim();
+    let durationSec = params && params.durationSec;
+    if ((!filePath || !durationSec) && params && params.fileName) {
+      const history = await getHistoryList(ctx);
+      const found = history.find(h => h.filePath === filePath || h.displayName === params.fileName || h.fileName === params.fileName);
+      if (found) {
+        if (!filePath) filePath = found.filePath || '';
+        if (!durationSec) durationSec = found.durationSec;
+      }
+    }
     const payload = extractTaskDraft({
       title: params && params.title,
       fileName: params && params.fileName,
+      filePath,
+      durationSec,
       transcript: params && params.transcript,
       summary: params && params.summary,
       defaultProjectId: (params && params.projectId) || settings.defaultErpProjectId || '',

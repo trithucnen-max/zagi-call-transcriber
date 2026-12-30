@@ -60,11 +60,13 @@ describe('helpers — unit tests', () => {
     assert.match(content, /đã rút gọn/);
   });
 
-  it('should build ERP task draft with derived title, default projectId, valid priority and Unix ms due_date', () => {
+  it('should build clean ERP task draft without raw transcript wall or generic heading title', () => {
     const draft = extractTaskDraft({
-      fileName: 'call_55.webm',
-      summary: '1. **Gửi báo giá gối N85 cho chị Lan**\n- Chốt trước 17h',
-      transcript: 'Mai em gửi báo giá nhé',
+      fileName: 'Anh_Huu_30_12_2026',
+      filePath: '/Users/u/Zagi/media/1/calls/call_55.webm',
+      durationSec: 71,
+      summary: '1. **Tóm tắt chính**\n- Trao đổi về báo giá gối N85.\n3. **Cam kết & Việc cần làm**\n- **Gửi báo giá gối N85 cho chị Lan**\n- Chốt trước 17h',
+      transcript: 'TRANSCRIPT_DAY_DAI_KHONG_DUOC_DUMP_VAO_TASK',
       defaultProjectId: 'proj-123',
       priority: 'high',
       dueDate: '2026-12-31T17:00',
@@ -74,7 +76,30 @@ describe('helpers — unit tests', () => {
     assert.equal(draft.priority, 'high');
     assert.equal(typeof draft.due_date, 'number');
     assert.equal(draft.due_date, new Date(2026, 11, 31, 17, 0, 0, 0).getTime());
-    assert.match(draft.description, /call_55\.webm/);
+    assert.match(draft.description, /Anh_Huu_30_12_2026/);
+    assert.match(draft.description, /71s/);
+    assert.match(draft.description, /file:\/\/\/Users\/u\/Zagi\/media\/1\/calls\/call_55\.webm/);
+    assert.match(draft.description, /Full chép lời:/);
+    assert.doesNotMatch(draft.description, /TRANSCRIPT_DAY_DAI_KHONG_DUOC_DUMP_VAO_TASK/);
+    assert.doesNotMatch(draft.description, /\*\*/);
+  });
+
+  it('should parse new concise summary format with "Nhiệm vụ tiếp theo:"', () => {
+    const nowMs = new Date(2026, 11, 30, 20, 0, 0, 0).getTime();
+    const summary = [
+      'Tóm tắt: Duong Kim gọi cho Đỗ Mạnh Hùng để test ghi âm và AI. Cuộc gọi diễn ra ngắn gọn.',
+      'Nhiệm vụ tiếp theo:',
+      '- Nhắc Đỗ Mạnh Hùng mở file và trả lời câu hỏi trước 10h',
+      '- Kiểm tra chất lượng bản chép lời',
+      'Mốc thời gian: Sáng mai 10:00',
+    ].join('\n');
+    const draft = extractTaskDraft({
+      fileName: 'Do_Manh_Hung_30_12_2026',
+      summary,
+      nowMs,
+    });
+    assert.equal(draft.title, 'Nhắc Đỗ Mạnh Hùng mở file và trả lời câu hỏi trước 10h');
+    assert.equal(draft.due_date, new Date(2026, 11, 31, 10, 0, 0, 0).getTime());
   });
 
   it('should auto-extract due_date as Unix ms when dueDate is omitted, and omit when explicitly empty', () => {

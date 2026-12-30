@@ -461,6 +461,8 @@ window.zagi.ready(() => {
     try {
       const r = await window.zagi.backend.call('createMultiErpTasks', {
         fileName: state.currentEntry.displayName || state.currentEntry.fileName,
+        filePath: state.selectedPath,
+        durationSec: Math.round(state.currentEntry.durationSec || 0),
         transcript: state.currentEntry.transcript,
         summary: state.summaryText && state.summaryText.startsWith('Bạn là trợ lý') ? '' : state.summaryText,
         projectId: $('taskProjectSelect').value || undefined,
@@ -488,6 +490,8 @@ window.zagi.ready(() => {
         projectId: $('taskProjectSelect').value || undefined,
         priority: $('taskPrioritySelect').value || 'normal',
         fileName: state.currentEntry.displayName || state.currentEntry.fileName,
+        filePath: state.selectedPath,
+        durationSec: Math.round(state.currentEntry.durationSec || 0),
         transcript: state.currentEntry.transcript,
         summary: state.summaryText && state.summaryText.startsWith('Bạn là trợ lý') ? '' : state.summaryText,
         dueDate: $('taskDueInput').value,
