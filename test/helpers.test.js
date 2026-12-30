@@ -96,10 +96,12 @@ describe('helpers — unit tests', () => {
     assert.equal(draft.priority, 'high');
     assert.equal(typeof draft.due_date, 'number');
     assert.equal(draft.due_date, new Date(2026, 11, 31, 17, 0, 0, 0).getTime());
+    assert.match(draft.description, /<h3>/);
     assert.match(draft.description, /Anh_Huu_30_12_2026/);
     assert.match(draft.description, /71s/);
-    assert.match(draft.description, /file:\/\/\/Users\/u\/Zagi\/media\/1\/calls\/call_55\.webm/);
+    assert.match(draft.description, /<a href="file:\/\/\/Users\/u\/Zagi\/media\/1\/calls\/call_55\.webm"/);
     assert.match(draft.description, /Full chép lời:/);
+    assert.match(draft.description, /background-color:#dcfce7/);
     assert.doesNotMatch(draft.description, /TRANSCRIPT_DAY_DAI_KHONG_DUOC_DUMP_VAO_TASK/);
     assert.doesNotMatch(draft.description, /\*\*/);
   });
